@@ -73,7 +73,7 @@
                 :checked="pickedIds.has(c.id)"
                 @change="togglePick(c.id)"
               />
-              <span class="dot" :class="c.type === 'zhidao' ? 'dot-share' : 'dot-school'"></span>
+              <span class="dot" :class="c.type === 'zhidao' ? 'dot-share' : c.type === 'ai' ? 'dot-ai' : 'dot-school'"></span>
               <span class="course-name" :title="c.name">{{ c.name }}</span>
               <span class="type-label">{{ typeLabel(c.type) }}</span>
             </label>
@@ -101,7 +101,7 @@
       >
         <label>
           <span class="course-no">{{ dragIndex + 1 }}</span>
-          <span class="dot" :class="dragCourse.type === 'zhidao' ? 'dot-share' : 'dot-school'"></span>
+          <span class="dot" :class="dragCourse.type === 'zhidao' ? 'dot-share' : dragCourse.type === 'ai' ? 'dot-ai' : 'dot-school'"></span>
           <span class="course-name">{{ dragCourse.name }}</span>
           <span class="type-label">{{ typeLabel(dragCourse.type) }}</span>
         </label>
@@ -355,7 +355,9 @@ const tab = ref<"courses" | "run" | "settings">("courses");
 interface CourseRow {
   name: string;
   id: string;
-  type: "zhidao" | "hike";
+  kind?: string;
+  class_id?: string;
+  type: "zhidao" | "hike" | "ai";
 }
 
 const courseList = ref<CourseRow[]>([]);
@@ -365,8 +367,8 @@ const pickedIds = ref(new Set<string>());
 
 const ORDER_KEY = "fzhs-course-order";
 
-function typeLabel(type: "zhidao" | "hike"): string {
-  return type === "zhidao" ? t("type.share") : t("type.school");
+function typeLabel(type: "zhidao" | "hike" | "ai"): string {
+  return type === "zhidao" ? t("type.share") : type === "ai" ? t("type.ai") : t("type.school");
 }
 
 /** 按保存的顺序排列课程（新课程追加在末尾） */
@@ -404,12 +406,14 @@ async function loadCourses() {
     const rows: CourseRow[] = [
       ...r.zhidao.map((c) => ({ ...c, type: "zhidao" as const })),
       ...r.hike.map((c) => ({ ...c, type: "hike" as const })),
+      ...r.ai.map((c) => ({ ...c, type: "ai" as const })),
     ];
     courseList.value = applyOrder(rows);
     // 某一类查询失败不再静默（否则"拉取失败"和"没有这类课"看起来一样）
     const errs: string[] = [];
     if (r.zhidaoError) errs.push(t("err.zhidaoLoad") + r.zhidaoError);
     if (r.hikeError) errs.push(t("err.hikeLoad") + r.hikeError);
+    if (r.aiError) errs.push(t("err.aiLoad") + r.aiError);
     coursesError.value = errs.length > 0 ? errs.join("；") : "";
   } catch (e) {
     coursesError.value = t("err.loadCourses", parseErr(e).message);
@@ -622,11 +626,12 @@ function applyQueueState(s: QueueState) {
 }
 
 function isCurrent(id: string) {
-  return queueState.current?.id === id;
+  // id 必须非空：undefined === undefined 会把空条目误标成"刷课中"
+  return !!id && queueState.current?.id === id;
 }
 
 function isQueued(id: string) {
-  return queueState.pending.some((c) => c.id === id);
+  return !!id && queueState.pending.some((c) => c.id === id);
 }
 
 /** 已刷完（课程列表页显示"已完成"标记，清空进度/重启后仍保留） */
@@ -1302,6 +1307,10 @@ watch(
 
 .dot-school {
   background: #4a90d9;
+}
+
+.dot-ai {
+  background: #9b59d0;
 }
 
 .type-label {

@@ -19,6 +19,8 @@ pub const IV: &[u8; 16] = b"1g3qqdh4jvbskb9x";
 pub const HOME_KEY: &[u8; 16] = b"7q9oko0vqb3la20r";
 /// 视频/学习进度接口密钥
 pub const VIDEO_KEY: &[u8; 16] = b"azp53h0kft7qi78q";
+/// AI 智慧课程（新形态课）接口密钥
+pub const AI_KEY: &[u8; 16] = b"hw2fdlwcj4cs1mx7";
 /// hike API 签名盐值（sign.py）
 pub const SIGN_SALT: &str = "o6xpt3b#Qy$Z";
 /// ev 编码默认 key（d26666 对应）

@@ -12,6 +12,10 @@ export interface AppConfig {
 export interface CourseItem {
   name: string;
   id: string;
+  /** 课程系统：zhidao（共享课）/ hike（校内课）/ ai（AI 智慧课程） */
+  kind?: string;
+  /** AI 课的教学班 ID */
+  class_id?: string;
 }
 
 export interface CourseEvent {
@@ -70,8 +74,10 @@ export const api = {
     invoke<{
       zhidao: CourseItem[];
       hike: CourseItem[];
+      ai: CourseItem[];
       zhidaoError?: string | null;
       hikeError?: string | null;
+      aiError?: string | null;
     }>("get_courses"),
   startCourses: (courses: CourseItem[]) =>
     invoke<string[]>("start_courses", { courses }),

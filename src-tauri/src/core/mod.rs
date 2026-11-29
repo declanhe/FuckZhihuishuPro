@@ -7,8 +7,10 @@
 //! - [`login`]:   密码登录 + 扫码登录（login / _qrlogin）
 //! - [`zhidao`]:  知到共享学分课（getZhidaoList / getZhidaoContext / fuckZhidaoVideo 等）
 //! - [`hike`]:    校内学分课（getHikeList / fuckHikeCourse / fuckHikeVideo 等）
+//! - [`ai_course`]: AI 智慧课程（新形态课，knowledge-study 体系）
 //! - [`engine`]:  任务调度（启动/停止，事件转发）
 
+pub mod ai_course;
 pub mod cookies;
 pub mod crypto;
 pub mod engine;

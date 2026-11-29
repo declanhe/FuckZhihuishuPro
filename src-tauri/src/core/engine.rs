@@ -25,6 +25,11 @@ use crate::commands::AppState;
 pub struct QueuedCourse {
     pub id: String,
     pub name: String,
+    /// 课程系统：zhidao / hike / ai
+    pub kind: String,
+    /// AI 课的教学班 ID
+    #[serde(default)]
+    pub class_id: String,
 }
 
 /// 单个刷课任务的运行配置。
@@ -144,19 +149,26 @@ impl Engine {
         &self,
         app: AppHandle,
         session: Arc<ZhsSession>,
-        courses: Vec<(String, String)>,
+        courses: Vec<crate::commands::CourseItem>,
         cfg: TaskConfig,
     ) -> Vec<String> {
         let mut failed = Vec::new();
         {
             let mut queue = lock_ok(&self.refs.queue);
             let cur_id = lock_ok(&self.refs.current).as_ref().map(|(c, _)| c.id.clone());
-            for (id, name) in courses {
-                if cur_id.as_deref() == Some(id.as_str()) || queue.iter().any(|c| c.id == id) {
-                    failed.push(id);
+            for c in courses {
+                if cur_id.as_deref() == Some(c.id.as_str())
+                    || queue.iter().any(|q| q.id == c.id)
+                {
+                    failed.push(c.id);
                     continue;
                 }
-                queue.push(QueuedCourse { id, name });
+                queue.push(QueuedCourse {
+                    id: c.id,
+                    name: c.name,
+                    kind: c.kind,
+                    class_id: c.class_id,
+                });
             }
         }
         self.refs.emit(&app, None);
@@ -367,28 +379,51 @@ async fn run_one_course(
             return Err(e);
         }
     };
-    // 课程 ID 含字母 -> 知到共享课（recruitAndCourseId）；纯数字 -> 校内课（courseId）
-    let is_zhidao = course.id.chars().any(|c| c.is_alphabetic());
-    let result = if is_zhidao {
-        let mut runner = ZhidaoRunner::new(
-            course_session.clone(),
-            cfg.speed,
-            cfg.end_thre,
-            cfg.limit_minutes,
-            stop.clone(),
-            pause.clone(),
-        );
-        runner.run_course(&course.id, &emitter).await
+    // 课程系统优先按前端显式标记分发（course.kind）；
+    // 无标记时兜底：课程 ID 含字母 -> 知到共享课；纯数字 -> 校内课。
+    let kind = if !course.kind.is_empty() {
+        course.kind.as_str()
+    } else if course.id.chars().any(|c| c.is_alphabetic()) {
+        "zhidao"
     } else {
-        let mut runner = HikeRunner::new(
-            course_session.clone(),
-            cfg.speed,
-            cfg.end_thre,
-            cfg.limit_minutes,
-            stop.clone(),
-            pause.clone(),
-        );
-        runner.run_course(&course.id, &emitter).await
+        "hike"
+    };
+    let result = match kind {
+        // AI 智慧课程（polymas/kg-ai-run 新系统）：认证靠父域 cookie，快照会话同样适用
+        "ai" => {
+            let mut runner = crate::core::ai_course::AiCourseRunner::new(
+                course_session.clone(),
+                cfg.speed,
+                cfg.limit_minutes,
+                stop.clone(),
+                pause.clone(),
+                course.id.clone(),
+                course.class_id.clone(),
+            );
+            runner.run_course(&emitter).await
+        }
+        "hike" => {
+            let mut runner = HikeRunner::new(
+                course_session.clone(),
+                cfg.speed,
+                cfg.end_thre,
+                cfg.limit_minutes,
+                stop.clone(),
+                pause.clone(),
+            );
+            runner.run_course(&course.id, &emitter).await
+        }
+        _ => {
+            let mut runner = ZhidaoRunner::new(
+                course_session.clone(),
+                cfg.speed,
+                cfg.end_thre,
+                cfg.limit_minutes,
+                stop.clone(),
+                pause.clone(),
+            );
+            runner.run_course(&course.id, &emitter).await
+        }
     };
 
     match &result {

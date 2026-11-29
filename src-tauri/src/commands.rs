@@ -55,6 +55,12 @@ pub struct LoginState {
 pub struct CourseItem {
     pub name: String,
     pub id: String,
+    /// 课程系统：zhidao（共享课）/ hike（校内课）/ ai（AI 智慧课程）
+    #[serde(default)]
+    pub kind: String,
+    /// AI 课的教学班 ID（kg-ai-run 接口需要）
+    #[serde(default)]
+    pub class_id: String,
 }
 
 /// 扫码状态。
@@ -173,15 +179,21 @@ pub async fn get_courses(
         return Err(err_to_string(ZhsError::NotLoggedIn));
     }
     let session = state.session.clone();
-    let (zhidao, hike) = tokio::join!(
+    let (zhidao, hike, ai) = tokio::join!(
         crate::core::zhidao::get_zhidao_list(&session),
         crate::core::hike::get_hike_list(&session),
+        crate::core::ai_course::get_ai_course_list(&session),
     );
-    let to_items = |list: &std::result::Result<Vec<(String, String)>, ZhsError>| -> Vec<CourseItem> {
+    let to_items = |list: &std::result::Result<Vec<(String, String)>, ZhsError>, kind: &str| -> Vec<CourseItem> {
         match list {
             Ok(v) => v
                 .into_iter()
-                .map(|(name, id)| CourseItem { name: name.clone(), id: id.clone() })
+                .map(|(name, id)| CourseItem {
+                    name: name.clone(),
+                    id: id.clone(),
+                    kind: kind.to_string(),
+                    class_id: String::new(),
+                })
                 .collect(),
             Err(_) => Vec::new(),
         }
@@ -190,13 +202,20 @@ pub async fn get_courses(
     // 否则"校内课拉取失败"和"账号没有校内课"在界面上完全一样，无法排查。
     let zhidao_err = zhidao.as_ref().err().map(|e| e.to_string());
     let hike_err = hike.as_ref().err().map(|e| e.to_string());
-    let zhidao_items = to_items(&zhidao);
-    let hike_items = to_items(&hike);
+    let ai_err = ai.as_ref().err().map(|e| e.to_string());
+    let zhidao_items = to_items(&zhidao, "zhidao");
+    let hike_items = to_items(&hike, "hike");
+    let ai_items = match &ai {
+        Ok(v) => v.clone(),
+        Err(_) => Vec::new(),
+    };
     Ok(serde_json::json!({
         "zhidao": zhidao_items,
         "hike": hike_items,
+        "ai": ai_items,
         "zhidaoError": zhidao_err,
         "hikeError": hike_err,
+        "aiError": ai_err,
     }))
 }
 
@@ -211,13 +230,7 @@ pub fn start_courses(
         return Err(err_to_string(ZhsError::NotLoggedIn));
     }
     let cfg = state.task_config();
-    let courses: Vec<(String, String)> = courses
-        .into_iter()
-        .map(|c| (c.id, c.name))
-        .collect();
-    Ok(state
-        .engine
-        .enqueue(app, state.session.clone(), courses, cfg))
+    Ok(state.engine.enqueue(app, state.session.clone(), courses, cfg))
 }
 
 /// 停止指定课程：正在刷的 -> 跳到下一门；排队中的 -> 移出队列。

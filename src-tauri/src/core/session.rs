@@ -368,6 +368,71 @@ impl ZhsSession {
         Ok(ret)
     }
 
+    /// AI 智慧课程接口（kg-ai-run 域）：AI_KEY 加密 secretStr + JSON body。
+    /// 认证与主会话相同（zhihuishu 父域 cookie）。POST 不重试（含进度上报）。
+    pub async fn ai_query(
+        &self,
+        url: &str,
+        payload: &Value,
+        ok_code: Option<i64>,
+    ) -> Result<Value> {
+        let ts = now_ms() / 1000 * 1000;
+        let mut p = payload.clone();
+        p["dateFormate"] = json!(ts);
+        let secret = crypto::aes_encrypt(crypto::AI_KEY, &p.to_string());
+        let body = json!({ "secretStr": secret, "dateFormate": ts });
+        let resp = self
+            .client
+            .post(url)
+            .json(&body)
+            .send()
+            .await?
+            .error_for_status()?;
+        let text = resp.text().await?;
+        let trimmed = text.trim_start();
+        if trimmed.starts_with('<') {
+            return Err(ZhsError::NotLoggedIn);
+        }
+        let ret: Value = serde_json::from_str(&text)
+            .map_err(|e| ZhsError::msg(format!("AI 接口响应解析失败: {e}")))?;
+        if let Some(ok) = ok_code {
+            let code = ret.get("code").and_then(parse_status_i64).unwrap_or(-1);
+            if code != ok {
+                return match code {
+                    -12 => Err(ZhsError::Captcha),
+                    -8 => Err(ZhsError::ProgressWentBackwards),
+                    _ => Err(ZhsError::msg(format!(
+                        "code: {code} msg: {}",
+                        ret.get("message").and_then(|m| m.as_str()).unwrap_or("（无消息）")
+                    ))),
+                };
+            }
+        }
+        Ok(ret)
+    }
+
+    /// AI 智慧课程课程列表（flipped/home-course-list）：
+    /// GET + secretStr（AI_KEY 加密 {"curTime": ISO时间}）+ date 毫秒，主 cookie 认证。
+    pub async fn ai_course_list(&self) -> Result<Value> {
+        let payload = json!({
+            "curTime": chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+        });
+        let secret = crypto::aes_encrypt(crypto::AI_KEY, &payload.to_string());
+        let url = format!(
+            "https://kg-ai-run.zhihuishu.com/run/gateway/t/flipped/home-course-list?secretStr={}&date={}",
+            encodeURIComponent(&secret),
+            now_ms()
+        );
+        let resp = self.client.get(&url).send().await?.error_for_status()?;
+        let text = resp.text().await?;
+        let trimmed = text.trim_start();
+        if trimmed.starts_with('<') {
+            return Err(ZhsError::NotLoggedIn);
+        }
+        Ok(serde_json::from_str(&text)
+            .map_err(|e| ZhsError::msg(format!("AI 课列表解析失败: {e}")))?)
+    }
+
     /// 获取文本响应（用于 JSONP 等）。extra_headers 原样附加（对齐原版 watchVideo 带 session headers）。
     pub async fn get_text(
         &self,

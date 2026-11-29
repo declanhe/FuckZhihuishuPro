@@ -37,6 +37,7 @@ const zhCN: Record<string, string> = {
   "btn.start": "开始刷课（{0} 门）",
   "type.share": "共享课",
   "type.school": "校内课",
+  "type.ai": "AI 课",
   "tag.running": "刷课中",
   "tag.queued": "排队中",
   "dragTip": "拖住课程名后的手柄图标可调整刷课顺序",
@@ -46,6 +47,7 @@ const zhCN: Record<string, string> = {
   "err.loadCourses": "课程加载失败：{0}",
   "err.zhidaoLoad": "共享课列表拉取失败：",
   "err.hikeLoad": "校内课列表拉取失败：",
+  "err.aiLoad": "AI 课列表拉取失败：",
   "err.start": "启动失败：{0}",
   "err.startDup": "{0} 门课程已在队列里，未重复添加",
 
@@ -164,6 +166,7 @@ const zhTW: Record<string, string> = {
   "btn.start": "開始刷課（{0} 門）",
   "type.share": "共享課",
   "type.school": "校內課",
+  "type.ai": "AI 課",
   "tag.running": "刷課中",
   "tag.queued": "排隊中",
   "dragTip": "拖住課程名稱後的手柄圖示可調整刷課順序",
@@ -173,6 +176,7 @@ const zhTW: Record<string, string> = {
   "err.loadCourses": "課程載入失敗：{0}",
   "err.zhidaoLoad": "共享課列表拉取失敗：",
   "err.hikeLoad": "校內課列表拉取失敗：",
+  "err.aiLoad": "AI 課列表拉取失敗：",
   "err.start": "啟動失敗：{0}",
   "err.startDup": "{0} 門課程已在佇列裡，未重複加入",
 
@@ -286,6 +290,7 @@ const en: Record<string, string> = {
   "btn.start": "Start ({0} courses)",
   "type.share": "Shared",
   "type.school": "School",
+  "type.ai": "AI course",
   "tag.running": "Running",
   "tag.queued": "Queued",
   "dragTip": "Drag the handle next to a course name to reorder",
@@ -293,6 +298,9 @@ const en: Record<string, string> = {
   "empty.courses.sub":
     "Possible reasons: no courses on this account, session expired, or network issues. Click refresh above.",
   "err.loadCourses": "Failed to load courses: {0}",
+  "err.zhidaoLoad": "Failed to load shared courses: ",
+  "err.hikeLoad": "Failed to load school courses: ",
+  "err.aiLoad": "Failed to load AI courses: ",
   "err.start": "Failed to start: {0}",
   "err.startDup": "{0} course(s) already in the queue — not added again",
 

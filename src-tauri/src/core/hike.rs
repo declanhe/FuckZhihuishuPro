@@ -66,8 +66,18 @@ pub async fn get_hike_list(session: &ZhsSession) -> Result<Vec<(String, String)>
                 courses.push((name, id));
             }
         }
+        return Ok(courses);
     }
-    Ok(courses)
+    // 【可观测性】接口通了但响应里没有预期的字段——把实际响应片段带出去，
+    // 否则"接口返回了别的东西"和"账号没有校内课"无法区分。
+    let head: String = serde_json::to_string(&resp)
+        .unwrap_or_default()
+        .chars()
+        .take(300)
+        .collect();
+    Err(ZhsError::msg(format!(
+        "响应缺少 startInngcourseList（接口返回片段: {head}）"
+    )))
 }
 
 /// hike 刷课执行器（对应 hike 方法组 + context 缓存）。

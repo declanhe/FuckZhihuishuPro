@@ -130,7 +130,7 @@ fn parse_videos(chapters: &Value) -> Vec<ZVideo> {
     let mut videos: Vec<ZVideo> = Vec::new();
     let mut index: HashMap<String, usize> = HashMap::new();
     for chapter in chapters["videoChapterDtos"].as_array().unwrap_or(&vec![]).iter() {
-        let chapter_id = json_str(&chapter["id"]);
+        let _chapter_id = json_str(&chapter["id"]);
         let chapter_name = json_str(&chapter["name"]);
     for lesson in chapter["videoLessons"].as_array().unwrap_or(&vec![]).iter() {
         let lesson_name = json_str(&lesson["name"]);
