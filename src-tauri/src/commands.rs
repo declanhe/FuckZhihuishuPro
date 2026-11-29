@@ -177,24 +177,26 @@ pub async fn get_courses(
         crate::core::zhidao::get_zhidao_list(&session),
         crate::core::hike::get_hike_list(&session),
     );
-    let to_items = |list: std::result::Result<Vec<(String, String)>, ZhsError>| -> Vec<CourseItem> {
+    let to_items = |list: &std::result::Result<Vec<(String, String)>, ZhsError>| -> Vec<CourseItem> {
         match list {
             Ok(v) => v
                 .into_iter()
-                .map(|(name, id)| CourseItem { name, id })
+                .map(|(name, id)| CourseItem { name: name.clone(), id: id.clone() })
                 .collect(),
             Err(_) => Vec::new(),
         }
     };
-    let zhidao_items = to_items(zhidao);
-    let hike_items = to_items(hike);
-    // 两边都失败说明登录已失效
-    if zhidao_items.is_empty() && hike_items.is_empty() {
-        // 不一定是失效，也可能真的没课；由前端提示
-    }
+    // 【可观测性】查询失败不再静默吞掉——把每类的错误原因带给前端，
+    // 否则"校内课拉取失败"和"账号没有校内课"在界面上完全一样，无法排查。
+    let zhidao_err = zhidao.as_ref().err().map(|e| e.to_string());
+    let hike_err = hike.as_ref().err().map(|e| e.to_string());
+    let zhidao_items = to_items(&zhidao);
+    let hike_items = to_items(&hike);
     Ok(serde_json::json!({
         "zhidao": zhidao_items,
         "hike": hike_items,
+        "zhidaoError": zhidao_err,
+        "hikeError": hike_err,
     }))
 }
 

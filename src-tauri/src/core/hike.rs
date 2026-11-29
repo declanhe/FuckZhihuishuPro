@@ -44,8 +44,10 @@ pub async fn get_hike_list(session: &ZhsSession) -> Result<Vec<(String, String)>
             COURSE_LIST_URL,
             Some(&json!({"uuid": uuid, "data": data})),
             reqwest::Method::GET,
-            // 原版 getHikeList 前只 _sessionReady()（基础头，无 Origin/Referer）
-            &[],
+            // 【实测优先】 hikeservice 对不带 Origin/Referer 的请求会拒绝
+            // （v1.0.4 曾按原版对照去掉它们，导致校内课列表拉不到）。
+            // 浏览器里这个请求本来就从 hike.zhihuishu.com 页面发出，必然带这两个头。
+            HIKE_HEADERS,
         )
         .await?;
     let mut courses = Vec::new();

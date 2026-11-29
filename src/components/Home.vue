@@ -406,6 +406,11 @@ async function loadCourses() {
       ...r.hike.map((c) => ({ ...c, type: "hike" as const })),
     ];
     courseList.value = applyOrder(rows);
+    // 某一类查询失败不再静默（否则"拉取失败"和"没有这类课"看起来一样）
+    const errs: string[] = [];
+    if (r.zhidaoError) errs.push(t("err.zhidaoLoad") + r.zhidaoError);
+    if (r.hikeError) errs.push(t("err.hikeLoad") + r.hikeError);
+    coursesError.value = errs.length > 0 ? errs.join("；") : "";
   } catch (e) {
     coursesError.value = t("err.loadCourses", parseErr(e).message);
   } finally {

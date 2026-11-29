@@ -67,7 +67,12 @@ export const api = {
   restoreLogin: () => invoke<boolean>("restore_login"),
   openBrowserLogin: () => invoke<void>("open_browser_login"),
   getCourses: () =>
-    invoke<{ zhidao: CourseItem[]; hike: CourseItem[] }>("get_courses"),
+    invoke<{
+      zhidao: CourseItem[];
+      hike: CourseItem[];
+      zhidaoError?: string | null;
+      hikeError?: string | null;
+    }>("get_courses"),
   startCourses: (courses: CourseItem[]) =>
     invoke<string[]>("start_courses", { courses }),
   stopCourse: (courseId: string) => invoke<boolean>("stop_course", { courseId }),

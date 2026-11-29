@@ -44,6 +44,8 @@ const zhCN: Record<string, string> = {
   "empty.courses.sub":
     "可能原因：账号下没有课程 / 登录已失效 / 网络异常，可点上方按钮刷新。",
   "err.loadCourses": "课程加载失败：{0}",
+  "err.zhidaoLoad": "共享课列表拉取失败：",
+  "err.hikeLoad": "校内课列表拉取失败：",
   "err.start": "启动失败：{0}",
   "err.startDup": "{0} 门课程已在队列里，未重复添加",
 
@@ -169,6 +171,8 @@ const zhTW: Record<string, string> = {
   "empty.courses.sub":
     "可能原因：帳號下沒有課程 / 登入已失效 / 網路異常，可點上方按鈕重新整理。",
   "err.loadCourses": "課程載入失敗：{0}",
+  "err.zhidaoLoad": "共享課列表拉取失敗：",
+  "err.hikeLoad": "校內課列表拉取失敗：",
   "err.start": "啟動失敗：{0}",
   "err.startDup": "{0} 門課程已在佇列裡，未重複加入",
 
