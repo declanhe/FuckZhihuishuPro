@@ -100,18 +100,18 @@ src-tauri/src/
 ├── config.rs             # 配置持久化（倍速 / 阈值 / 时限）
 └── lib.rs                # 应用入口（托盘 / 关窗后台）
 
-src/                      # 前端（Vue 3 + TS + Tailwind v4 + reka-ui）
-├── api.ts                # invoke 封装
+src/                      # 前端
+├── api.ts                # 后端命令封装
 ├── i18n.ts               # 简中 / 繁中 / English
 ├── dialog.ts             # 应用内弹窗状态
-├── assets/tailwind.css   # 设计 tokens（shadcn 风格：中性灰 + 品牌绿）
-├── lib/utils.ts          # cn() 类名合并
+├── assets/tailwind.css   # 设计 tokens（中性灰 + 品牌绿）
+├── lib/utils.ts          # 类名合并工具
 ├── App.vue               # 登录态路由
 └── components/
     ├── Login.vue         # 扫码 / 浏览器登录
     ├── Home.vue          # 课程列表 / 刷课进度 / 设置
-    ├── AppDialog.vue     # AlertDialog 弹窗
-    └── ui/               # 基础组件（Button / Card / Select / Slider / Switch …）
+    ├── AppDialog.vue     # 确认 / 提示弹窗
+    └── ui/               # 基础组件（按钮 / 卡片 / 下拉 / 滑块 / 开关 …）
 
 scripts/
 ├── make-icon.mjs         # 由 SVG 生成应用图标
@@ -123,10 +123,10 @@ scripts/
 - 与官方网页客户端一致的 AES-CBC secretStr 加密、MD5 签名、ev 混淆编码，
   观看进度通过 WatchPoint 模拟自然观看轨迹
 - 模拟人类行为：随机暂停、随机收尾延时、课程间随机冷却，降低行为特征识别风险
-- 全异步（tokio）串行队列：一次只跑一门课，逐门交接；进度上报失败自动降级重试，
-  触发风控立即停止任务保护账号（进度上报是 POST，绝不重试，避免重复上报）
+- 全异步串行队列：一次只跑一门课，逐门交接；进度上报失败自动降级重试，
+  触发风控立即停止任务保护账号（进度上报绝不重试，避免重复上报）
 - 会话失效识别：接口返回 401/403 即判定登录过期，清掉死 cookie 并引导重新登录
-- Windows 上的"浏览器登录"通过 WebView2 CookieManager 复用网页登录会话
+- Windows 上的"浏览器登录"通过 WebView2 复用网页登录会话
 
 ## 免责声明
 
