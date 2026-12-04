@@ -62,6 +62,11 @@ impl MemoryCookieStore {
         self.inner.lock().unwrap().clone()
     }
 
+    /// 清空全部 cookie（登出 / 会话确认失效时用）。
+    pub fn clear(&self) {
+        self.inner.lock().unwrap().clear();
+    }
+
     /// 导入 cookie（覆盖同名项；已过期的直接丢弃）。
     pub fn import(&self, cookies: Vec<StoredCookie>) {
         let now = now_secs();

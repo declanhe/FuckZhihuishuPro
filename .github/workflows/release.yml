@@ -51,20 +51,25 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: "FuckZhihuishuPro ${{ github.ref_name }}"
           releaseBody: |
-            ## v1.0.6：支持 AI 智慧课程（重要新功能）
+            ## v1.0.7：界面重做 + 登录过期提示
 
-            - 课程列表新增第三种类型"AI 课"（紫色标记），如"习概"这类基于知识图谱的新形态课程
+            - **界面整体重做**：换成 shadcn 风格设计体系（Tailwind + reka-ui），
+              去掉满屏圆角卡片和 emoji 图标，改用细边框 + 中性灰 + 矢量图标
+            - **登录过期会明确提示了**：以前 cookies 失效时课程列表只报"网络请求失败"，
+              看不出要去重新登录；现在自动回到登录页并提示重新登录
+              （启动校验 / 拉课程 / 刷课中途失效三条路径都会提示）
+            - **网络错误不再看不懂**：区分连不上服务器、超时、服务器错误，并带上真实原因
+            - **开机第一次拉课程会自动重试**（DNS / 代理还没就绪时不再直接报错）
+            - **修复刷课顺序反了**：以前实际执行顺序是排队列表的倒序，现在严格按你排的顺序刷
+            - **课程之间的停顿不再像卡死**：间隔从 3~8 秒缩短到 1.5~3 秒，并显示"正在准备下一门课程"提示
+            - **修掉刷课日志里的宋体**（Windows 没有等宽中文字体导致）
+            - **修掉按钮图标重复**（文案里的 emoji 与矢量图标叠加）
+
+            ## v1.0.6：支持 AI 智慧课程
+
+            - 课程列表新增第三种类型"AI 课"，如"习概"这类基于知识图谱的新形态课程
             - AI 课自动遍历知识点：文本/PPT 资源自动标记完成，视频按倍速自动上报进度
             - 遇到账号限制同样立即停止保护；考试部分暂不支持自动作答
-
-            ## v1.0.5
-            - 修复校内课列表识别不出来（恢复接口所需请求头）
-            - 课程列表拉取失败显示具体原因
-
-            ## 上一版（1.0.3）已包含
-            - 被限制后 30 分钟内点"重新开始"会弹冷却提醒
-            - 会话失效时的自动重登限制次数（此前最多 60 次/视频）
-            - 课程之间随机停几秒
 
             ## 下载
             - Windows：portable.zip 或 -setup.exe
@@ -82,5 +87,5 @@ jobs:
         run: |
           Copy-Item src-tauri/target/release/fuckzhihuishupro.exe FuckZhihuishuPro.exe
           Copy-Item 使用说明.txt README.txt
-          Compress-Archive -Path FuckZhihuishuPro.exe, README.txt -DestinationPath FuckZhihuishuPro-portable.zip -Force
-          gh release upload ${{ github.ref_name }} FuckZhihuishuPro-portable.zip --clobber
+          Compress-Archive -Path FuckZhihuishuPro.exe, README.txt -DestinationPath "FuckZhihuishuPro-${{ github.ref_name }}-portable.zip" -Force
+          gh release upload ${{ github.ref_name }} "FuckZhihuishuPro-${{ github.ref_name }}-portable.zip" --clobber

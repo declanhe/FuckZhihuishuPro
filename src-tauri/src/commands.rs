@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Emitter as _, State};
 
 use crate::config::AppConfig;
 use crate::core::engine::{Engine, TaskConfig};
@@ -76,6 +76,15 @@ pub enum QrPoll {
 
 fn err_to_string(e: ZhsError) -> String {
     serde_json::json!({ "kind": e.kind(), "message": e.to_string() }).to_string()
+}
+
+/// 会话确认失效（服务器连续返回未登录）：清掉内存登录态与已保存 cookies，
+/// 停止刷课任务，并通知前端回到登录页——不能让用户面对满屏"网络错误"猜。
+pub fn expire_session(app: &AppHandle, state: &AppState) {
+    state.session.logout();
+    let _ = std::fs::remove_file(state.cookies_path());
+    state.engine.stop_all(app);
+    let _ = app.emit("session-expired", ());
 }
 
 // ---------------- 登录 ----------------
@@ -153,37 +162,124 @@ pub fn logout(app: AppHandle, state: State<'_, AppState>) {
     state.engine.stop_all(&app);
 }
 
+/// 启动时恢复上次的登录态。
+///
+/// 返回值区分三种情况，前端据此决定进主界面还是回登录页：
+/// - `ok`：cookies 有效
+/// - `expired`：服务器明确判定未登录（cookies 已删，需要重新登录）
+/// - `unreachable`：网络故障无法判定（保留登录态，进主界面后由列表给出网络提示）
+/// - `none`：本机没有保存过登录态
 #[tauri::command]
-pub async fn restore_login(state: State<'_, AppState>) -> std::result::Result<bool, String> {
+pub async fn restore_login(
+    state: State<'_, AppState>,
+) -> std::result::Result<serde_json::Value, String> {
     let path = state.cookies_path();
     if !path.exists() {
-        return Ok(false);
+        return Ok(serde_json::json!({ "status": "none" }));
     }
     let raw = std::fs::read_to_string(&path).unwrap_or_default();
     let Ok(cookies) = serde_json::from_str::<serde_json::Value>(&raw) else {
-        return Ok(false);
+        return Ok(serde_json::json!({ "status": "none" }));
     };
     match login::restore_session(&state.session, cookies).await {
-        Ok(()) => Ok(true),
-        Err(_) => Ok(false),
+        Ok(()) if state.session.is_logged_in() => Ok(serde_json::json!({ "status": "ok" })),
+        Ok(()) => {
+            // 恢复后没有可用 uuid = 这份 cookies 已经死在服务器侧了
+            let _ = std::fs::remove_file(&path);
+            Ok(serde_json::json!({ "status": "expired" }))
+        }
+        Err(ZhsError::NotLoggedIn) => {
+            // 死 cookie 不能再留给下次启动，否则每次开机都走一遍失败
+            let _ = std::fs::remove_file(&path);
+            Ok(serde_json::json!({ "status": "expired" }))
+        }
+        // 网络故障等临时问题：不误伤登录态
+        Err(_) => Ok(serde_json::json!({ "status": "unreachable" })),
     }
 }
 
 // ---------------- 课程 ----------------
 
+/// 列表请求的网络重试次数（只读查询，重试无副作用——不会像进度上报那样引风控）。
+const LIST_ATTEMPTS: u32 = 3;
+
 #[tauri::command]
 pub async fn get_courses(
+    app: AppHandle,
     state: State<'_, AppState>,
 ) -> std::result::Result<serde_json::Value, String> {
     if !state.session.is_logged_in() {
         return Err(err_to_string(ZhsError::NotLoggedIn));
     }
     let session = state.session.clone();
-    let (zhidao, hike, ai) = tokio::join!(
-        crate::core::zhidao::get_zhidao_list(&session),
-        crate::core::hike::get_hike_list(&session),
-        crate::core::ai_course::get_ai_course_list(&session),
-    );
+    // 三个列表查询一起发（只读、幂等），全部因网络失败时才整体重试。
+    // 典型场景：刚开机就点开软件，DNS / 代理还没就绪，第一次请求必然失败——
+    // 之前会直接把三条红色错误甩给用户，其实过两秒就好了。
+    let (zhidao, hike, ai) = {
+        let mut attempt = 0u32;
+        // 重试只为吃掉"开机头几秒 DNS/代理没就绪"这类瞬时故障；
+        // 真断网（连接一直是黑洞）时不要叠加重试把加载拖到几十秒。
+        let started = std::time::Instant::now();
+        loop {
+            attempt += 1;
+            let (z, h, a) = tokio::join!(
+                crate::core::zhidao::get_zhidao_list(&session),
+                crate::core::hike::get_hike_list(&session),
+                crate::core::ai_course::get_ai_course_list(&session),
+            );
+            let all_network = z.is_err() && h.is_err() && a.is_err()
+                && z.as_ref().err().is_some_and(ZhsError::is_network)
+                && h.as_ref().err().is_some_and(ZhsError::is_network)
+                && a.as_ref().err().is_some_and(ZhsError::is_network);
+            if all_network
+                && attempt < LIST_ATTEMPTS
+                && started.elapsed() < std::time::Duration::from_secs(8)
+            {
+                tokio::time::sleep(std::time::Duration::from_millis(
+                    600 * u64::from(attempt),
+                ))
+                .await;
+                continue;
+            }
+            break (z, h, a);
+        }
+    };
+
+    // 多个列表同时报"未登录"：会话已经死在服务器侧，清登录态并让前端
+    // 明确提示重新登录——这不是网络问题，重试多少次都没用。
+    //
+    // 阈值取 2 而不是"全部"：hikeservice 的 getMyCourseList 在会话失效时
+    // 仍返回 200 空列表（实测不校验登录），真正的 401 只会出现在
+    // onlineservice-api / kg-ai-run 上。反过来也留了余地——万一某个账号
+    // 在单个子服务上出现偶发 401，不至于把人踢下线。
+    let all_err = zhidao.is_err() && hike.is_err() && ai.is_err();
+    let auth_failed = [
+        matches!(zhidao.as_ref().err(), Some(ZhsError::NotLoggedIn)),
+        matches!(hike.as_ref().err(), Some(ZhsError::NotLoggedIn)),
+        matches!(ai.as_ref().err(), Some(ZhsError::NotLoggedIn)),
+    ]
+    .into_iter()
+    .filter(|x| *x)
+    .count();
+    if auth_failed >= 2 {
+        expire_session(&app, &state);
+        return Err(err_to_string(ZhsError::NotLoggedIn));
+    }
+    // 三类全部网络故障：只给一条"网络异常"提示（前端按 kind=network 渲染），
+    // 而不是三条前缀各异的红字。
+    let all_network = all_err
+        && zhidao.as_ref().err().is_some_and(ZhsError::is_network)
+        && hike.as_ref().err().is_some_and(ZhsError::is_network)
+        && ai.as_ref().err().is_some_and(ZhsError::is_network);
+    if all_network {
+        let detail = zhidao
+            .as_ref()
+            .err()
+            .map(|e| e.to_string())
+            .unwrap_or_default();
+        return Err(err_to_string(ZhsError::Network(detail)));
+    }
+
     let to_items = |list: &std::result::Result<Vec<(String, String)>, ZhsError>, kind: &str| -> Vec<CourseItem> {
         match list {
             Ok(v) => v

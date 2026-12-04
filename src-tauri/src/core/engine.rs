@@ -295,7 +295,17 @@ async fn supervisor_loop(app: AppHandle, refs: QueueRefs, session: Arc<ZhsSessio
     loop {
         // 暂停中不开新课程（等恢复）
         refs.paused.token().wait_resume().await;
-        let next = lock_ok(&refs.queue).pop();
+        // 【FIFO】队列按"用户勾选/拖拽的顺序"从队头取（index 0 = 下一门）。
+        // 以前用 pop() 从队尾取，等于把顺序倒过来跑（界面显示的顺序和实际刷课顺序相反）。
+        // 队列里最多几门课，remove(0) 的 O(n) 无感。
+        let next = {
+            let mut q = lock_ok(&refs.queue);
+            if q.is_empty() {
+                None
+            } else {
+                Some(q.remove(0))
+            }
+        };
         let Some(course) = next else {
             break;
         };
@@ -338,14 +348,27 @@ async fn supervisor_loop(app: AppHandle, refs: QueueRefs, session: Arc<ZhsSessio
                     refs.emit(&app, Some("captcha_cleared".to_string()));
                     break;
                 }
+                // 刷课中途登录失效（服务器返回 401）：整个会话已经不可用，
+                // 继续跑只会一路报错。清空队列、清登录态，通知前端回登录页。
+                Err(ZhsError::NotLoggedIn) => {
+                    if let Some(state) = app.try_state::<AppState>() {
+                        crate::commands::expire_session(&app, &state);
+                    } else {
+                        let _ = app.emit("session-expired", ());
+                    }
+                    break;
+                }
                 _ => {
                     refs.emit(&app, None);
                 }
             }
-            // 【更像真人】课程之间随机冷却 3~8 秒：真人不会刷完一门瞬间切下一门。
-            // 冷却期间用户停止/清空的话，下一轮 pop 到 None 自然退出，无副作用。
+            // 【更像真人】课程之间随机冷却：真人不会刷完一门瞬间切下一门。
+            // 原来 3~8 秒——界面上这段时间完全没动静（上一门已显示"已完成"、
+            // 下一门还在"排队中"），很容易被当成卡死。缩短到 1.5~3 秒，
+            // 同时前端在"当前课程为空 + 还有排队"时显示"正在准备下一门课程"提示。
+            // 冷却期间用户停止/清空的话，下一轮取到 None 自然退出，无副作用。
             if !lock_ok(&refs.queue).is_empty() {
-                let cooldown = rand::rng().random_range(3.0..8.0);
+                let cooldown = rand::rng().random_range(1.5..3.0);
                 tokio::time::sleep(std::time::Duration::from_secs_f64(cooldown)).await;
             }
         }

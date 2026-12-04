@@ -21,15 +21,16 @@
 
 ## 功能特性
 
-- ✅ 扫码登录（知到 APP 扫一扫）/ 账号密码登录 / 内嵌浏览器登录（Windows）
-- ✅ 登录态持久化，短时间内打开程序免重复登录
-- ✅ 共享学分课 + 校内学分课自动刷课
-- ✅ 课中弹题自动作答（答案直接取自题目数据，无需配置任何 AI）
-- ✅ 默认平台最高倍速（共享课 1.5x / 校内课 1.25x），最高可调 1.8x
-- ✅ 实时进度条 + 运行日志（`0:01:00 / 0:10:27（9.6%）`，每秒刷新）
-- ✅ 关闭窗口最小化到托盘，后台继续刷课；托盘右键退出
-- ✅ 账号触发学习验证时，给出清晰的分步恢复引导
-- ✅ 深色模式
+- 扫码登录（知到 APP 扫一扫）/ 账号密码登录 / 内嵌浏览器登录（Windows）
+- 登录态持久化，短时间内打开程序免重复登录；登录过期会明确提示重新登录
+- 共享学分课 + 校内学分课 + AI 智慧课程自动刷课
+- 一次只刷一门：选多门自动排队，严格按你排的顺序一门一门刷（与平台规则一致）
+- 课中弹题自动作答（答案直接取自题目数据，无需配置任何 AI）
+- 默认平台最高倍速（共享课 1.5x / 校内课 1.25x），最高可调 3.0x
+- 实时进度条 + 运行日志（`0:01:00 / 0:10:27（9.6%）`，每秒刷新）
+- 关闭窗口最小化到托盘，后台继续刷课；托盘右键退出
+- 账号触发学习验证时，给出清晰的分步恢复引导
+- 深色模式 + 简中 / 繁中 / English 三种界面语言
 
 ## 下载安装
 
@@ -60,7 +61,7 @@
 ## 倍速与账号安全
 
 - 默认"平台最高"就是最稳的选择，无需任何设置
-- 倍速越高刷得越快，被智慧树盯上的概率也越大；1.8x 属于超速上报，请自行权衡
+- 倍速越高刷得越快，被智慧树盯上的概率也越大；2.0x 以上属于超速上报，请自行权衡
 - 如果提示"账号被临时限制"：软件会弹出提示框，跟着里面的四个步骤
   （等待冷却 → 网页版人工验证 → 重新登录 → 先只挂一门课）即可恢复
 
@@ -76,7 +77,8 @@ npm run tauri build    # 构建产物（src-tauri/target/release/bundle/）
 - 换应用图标：`node scripts/make-icon.mjs && npx tauri icon app-icon.png`
 - macOS 无法在 Windows 上交叉编译：打 `v*` 标签推送后，CI 会自动
   构建双平台产物并发布到 Releases
-- 重新打便携 zip：`release/pack.ps1`（Windows）
+- 重新打便携 zip：`powershell -ExecutionPolicy Bypass -File scripts/pack.ps1`
+  （需先把 `src-tauri/target/release/fuckzhihuishupro.exe` 复制到 `release/便携版/`）
 
 ### 项目结构
 
@@ -85,31 +87,45 @@ src-tauri/src/
 ├── core/                 # 核心引擎（纯 HTTP 协议实现）
 │   ├── crypto.rs         # AES-128-CBC secretStr / ev 混淆编码 / MD5 签名 / WatchPoint
 │   ├── cookies.rs        # 可导出的 Cookie 存储（等价 requests.Session）
-│   ├── session.rs        # HTTP 会话与三类 API 查询封装
+│   ├── session.rs        # HTTP 会话与三类 API 查询封装（含 401/403 → 未登录识别）
 │   ├── login.rs          # 密码登录 + 扫码登录协议
+│   ├── browser_login.rs  # 主窗口内嵌浏览器登录（Windows / WebView2）
 │   ├── zhidao.rs         # 共享学分课（选课上下文 / 视频模拟 / 弹题）
 │   ├── hike.rs           # 校内学分课（课程列表 / 观看记录上报）
-│   ├── engine.rs         # 任务调度：启动 / 停止 / 事件转发
-│   └── events.rs         # 进度事件 + 停止令牌
+│   ├── ai_course.rs      # AI 智慧课程（知识图谱形态课）
+│   ├── engine.rs         # 任务调度：串行队列 / 停止 / 事件转发
+│   ├── events.rs         # 进度事件 + 停止令牌
+│   └── error.rs          # 统一错误类型与前端分类标识
 ├── commands.rs           # Tauri 命令层（前端 invoke 的接口）
 ├── config.rs             # 配置持久化（倍速 / 阈值 / 时限）
 └── lib.rs                # 应用入口（托盘 / 关窗后台）
 
-src/                      # 前端（Vue 3 + TS）
+src/                      # 前端（Vue 3 + TS + Tailwind v4 + reka-ui）
 ├── api.ts                # invoke 封装
+├── i18n.ts               # 简中 / 繁中 / English
+├── dialog.ts             # 应用内弹窗状态
+├── assets/tailwind.css   # 设计 tokens（shadcn 风格：中性灰 + 品牌绿）
+├── lib/utils.ts          # cn() 类名合并
 ├── App.vue               # 登录态路由
 └── components/
-    ├── Login.vue         # 扫码 / 账密登录
-    └── Home.vue          # 课程列表 / 刷课进度 / 设置
+    ├── Login.vue         # 扫码 / 浏览器登录
+    ├── Home.vue          # 课程列表 / 刷课进度 / 设置
+    ├── AppDialog.vue     # AlertDialog 弹窗
+    └── ui/               # 基础组件（Button / Card / Select / Slider / Switch …）
+
+scripts/
+├── make-icon.mjs         # 由 SVG 生成应用图标
+└── pack.ps1              # 打包便携 zip（exe + README，ASCII 文件名）
 ```
 
 ### 技术要点
 
 - 与官方网页客户端一致的 AES-CBC secretStr 加密、MD5 签名、ev 混淆编码，
   观看进度通过 WatchPoint 模拟自然观看轨迹
-- 模拟人类行为：随机暂停、随机收尾延时，降低行为特征识别风险
-- 全异步（tokio）：多门课程并行刷，互不阻塞；进度上报失败自动降级重试，
-  触发风控立即停止任务保护账号
+- 模拟人类行为：随机暂停、随机收尾延时、课程间随机冷却，降低行为特征识别风险
+- 全异步（tokio）串行队列：一次只跑一门课，逐门交接；进度上报失败自动降级重试，
+  触发风控立即停止任务保护账号（进度上报是 POST，绝不重试，避免重复上报）
+- 会话失效识别：接口返回 401/403 即判定登录过期，清掉死 cookie 并引导重新登录
 - Windows 上的"浏览器登录"通过 WebView2 CookieManager 复用网页登录会话
 
 ## 免责声明

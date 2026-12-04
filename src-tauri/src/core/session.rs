@@ -136,7 +136,7 @@ impl ZhsSession {
 
     /// 清空登录态。
     pub fn logout(&self) {
-        self.store.import(Vec::new());
+        self.store.clear();
         *self.uuid.lock().unwrap() = None;
     }
 
@@ -204,6 +204,11 @@ impl ZhsSession {
             req = req.form(f);
         }
         let resp = req.send().await?;
+        // 【登录失效识别】智慧树各接口在会话过期时返回 HTTP 401/403
+        // （实测响应体：{"code":401,"message":"Forbidden"}）。
+        // 必须单独识别——否则会被当成普通网络错误，用户看到"请求失败"却不知道
+        // 该去重新登录。这是"隔几天打开软件课程列表全红"最常见的原因。
+        ensure_session_status(resp.status())?;
         let resp = resp.error_for_status()?;
         // 服务器在登录失效时可能返回 HTML 跳转脚本而非 JSON
         let text = resp.text().await?;
@@ -281,6 +286,9 @@ impl ZhsSession {
         let ret = self
             .request(method, url, extra_headers, query, form)
             .await?;
+        if json_is_auth_error(&ret) {
+            return Err(ZhsError::NotLoggedIn);
+        }
         if let Some(ok) = ok_code {
             // code 字段可能是数字或字符串（与 hike 的 status 同类现象），两种都要兼容
             let code = ret.get("code").and_then(parse_status_i64).unwrap_or(-1);
@@ -338,6 +346,9 @@ impl ZhsSession {
         let ret = self
             .request(Method::GET, url, extra_headers, Some(&pairs), None)
             .await?;
+        if json_is_auth_error(&ret) {
+            return Err(ZhsError::NotLoggedIn);
+        }
         if let Some(ok) = ok_code {
             // hike 接口正常返回 {"status":200,...}，业务错误可能返回
             // {"code":500,"message":...}（无 status 字段）——两种都要展示真实原因
@@ -386,8 +397,9 @@ impl ZhsSession {
             .post(url)
             .json(&body)
             .send()
-            .await?
-            .error_for_status()?;
+            .await?;
+        ensure_session_status(resp.status())?;
+        let resp = resp.error_for_status()?;
         let text = resp.text().await?;
         let trimmed = text.trim_start();
         if trimmed.starts_with('<') {
@@ -395,6 +407,9 @@ impl ZhsSession {
         }
         let ret: Value = serde_json::from_str(&text)
             .map_err(|e| ZhsError::msg(format!("AI 接口响应解析失败: {e}")))?;
+        if json_is_auth_error(&ret) {
+            return Err(ZhsError::NotLoggedIn);
+        }
         if let Some(ok) = ok_code {
             let code = ret.get("code").and_then(parse_status_i64).unwrap_or(-1);
             if code != ok {
@@ -423,14 +438,20 @@ impl ZhsSession {
             encodeURIComponent(&secret),
             now_ms()
         );
-        let resp = self.client.get(&url).send().await?.error_for_status()?;
+        let resp = self.client.get(&url).send().await?;
+        ensure_session_status(resp.status())?;
+        let resp = resp.error_for_status()?;
         let text = resp.text().await?;
         let trimmed = text.trim_start();
         if trimmed.starts_with('<') {
             return Err(ZhsError::NotLoggedIn);
         }
-        Ok(serde_json::from_str(&text)
-            .map_err(|e| ZhsError::msg(format!("AI 课列表解析失败: {e}")))?)
+        let ret: Value = serde_json::from_str(&text)
+            .map_err(|e| ZhsError::msg(format!("AI 课列表解析失败: {e}")))?;
+        if json_is_auth_error(&ret) {
+            return Err(ZhsError::NotLoggedIn);
+        }
+        Ok(ret)
     }
 
     /// 获取文本响应（用于 JSONP 等）。extra_headers 原样附加（对齐原版 watchVideo 带 session headers）。
@@ -507,6 +528,24 @@ fn parse_extra_headers(headers: &[(&str, &str)]) -> HeaderMap {
         }
     }
     map
+}
+
+/// HTTP 401/403 表示"这个会话不再被认可"——登录过期 / 被踢下线 / cookie 失效。
+/// 统一转成 NotLoggedIn，让上层能明确提示用户重新登录，而不是报成网络错误。
+fn ensure_session_status(status: reqwest::StatusCode) -> Result<()> {
+    if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
+        return Err(ZhsError::NotLoggedIn);
+    }
+    Ok(())
+}
+
+/// 业务码层面的未登录（HTTP 200 + code/status 401/403，部分网关这样返回）。
+fn json_is_auth_error(v: &Value) -> bool {
+    let code = v
+        .get("code")
+        .or_else(|| v.get("status"))
+        .and_then(parse_status_i64);
+    matches!(code, Some(401) | Some(403))
 }
 
 /// 兼容数字与字符串两种状态的 status 解码（服务器两种都返回过）。
@@ -620,6 +659,30 @@ mod tests {
         assert_eq!(max_retries_for(false, &ZhsError::Captcha), 0);
     }
 
+    /// 【登录失效识别】401/403 必须映射为 NotLoggedIn（不是网络错误），
+    /// 否则前端只能显示"请求失败"，用户不知道要去重新登录。
+    #[test]
+    fn test_auth_status_mapping() {
+        assert!(matches!(
+            ensure_session_status(reqwest::StatusCode::UNAUTHORIZED),
+            Err(ZhsError::NotLoggedIn)
+        ));
+        assert!(matches!(
+            ensure_session_status(reqwest::StatusCode::FORBIDDEN),
+            Err(ZhsError::NotLoggedIn)
+        ));
+        assert!(ensure_session_status(reqwest::StatusCode::OK).is_ok());
+    }
+
+    /// 有的网关 HTTP 返 200，把未登录放在业务码里。
+    #[test]
+    fn test_json_auth_code() {
+        assert!(json_is_auth_error(&json!({"code": 401, "message": "Forbidden"})));
+        assert!(json_is_auth_error(&json!({"status": "403"})));
+        assert!(!json_is_auth_error(&json!({"code": 200})));
+        assert!(!json_is_auth_error(&json!({"result": {}})));
+    }
+
     #[test]
     fn test_percent_decode() {
         assert_eq!(percent_decode("%7B%22uuid%22%3A%22123%22%7D"), r#"{"uuid":"123"}"#);
@@ -634,5 +697,52 @@ mod tests {
         assert!(pairs.contains(&("a".into(), "x".into())));
         assert!(pairs.contains(&("b".into(), "1".into())));
         assert!(pairs.contains(&("c".into(), "True".into())));
+    }
+
+    /// 【实机校验】会话在服务器侧失效时必须被识别成 NotLoggedIn（而不是网络错误）。
+    /// 用本机真实 cookies 复制一份、把登录凭证换成垃圾值，然后打真实接口：
+    /// `cargo test --lib -- --ignored live_stale_session --nocapture`
+    #[test]
+    #[ignore]
+    fn live_stale_session_detected() {
+        let path = "C:/Users/Declan He/AppData/Roaming/com.declanhe.fuckzhihuishupro/cookies.json";
+        let raw = std::fs::read_to_string(path).expect("本机没有 cookies.json");
+        let list: Vec<super::super::cookies::StoredCookie> =
+            serde_json::from_str(&raw).expect("cookies.json 解析失败");
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            // 1) 真实 cookies：应当能拿到列表（含空列表）
+            let valid = ZhsSession::new().unwrap();
+            valid
+                .import_cookies(serde_json::to_value(&list).unwrap())
+                .unwrap();
+            println!(
+                "valid session -> {:?}",
+                crate::core::zhidao::get_zhidao_list(&valid).await.map(|v| v.len())
+            );
+
+            // 2) 把 CASLOGC/jt-cas/CASTGC 换成垃圾值 = 服务器侧登录已失效
+            let stale: Vec<_> = list
+                .into_iter()
+                .map(|mut c| {
+                    match c.name.as_str() {
+                        "CASLOGC" => c.value = "%7B%22uuid%22%3A%22deadbeef%22%7D".into(),
+                        "jt-cas" | "CASTGC" => c.value = "garbage".into(),
+                        _ => {}
+                    }
+                    c
+                })
+                .collect();
+            let expired = ZhsSession::new().unwrap();
+            expired
+                .import_cookies(serde_json::to_value(&stale).unwrap())
+                .unwrap();
+            let r = crate::core::zhidao::get_zhidao_list(&expired).await;
+            println!("stale session -> {r:?}");
+            assert!(
+                matches!(r, Err(ZhsError::NotLoggedIn)),
+                "过期会话必须识别为 NotLoggedIn，实际: {r:?}"
+            );
+        });
     }
 }

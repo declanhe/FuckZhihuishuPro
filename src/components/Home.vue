@@ -1,334 +1,553 @@
 <template>
-  <div class="home">
+  <div class="flex h-full">
     <!-- 左侧边栏 -->
-    <aside class="sidebar">
-      <div class="brand">
+    <aside class="flex w-[208px] shrink-0 flex-col border-r border-border bg-background">
+      <div class="flex h-14 items-center gap-2.5 px-4">
         <div class="mark">知</div>
-        <b>FZHS Pro</b>
+        <div class="min-w-0">
+          <p class="truncate text-sm font-semibold tracking-tight">FZHS Pro</p>
+          <p class="truncate text-[11px] text-muted-foreground">v1.0.7</p>
+        </div>
       </div>
 
-      <nav class="side-nav">
+      <nav class="flex flex-1 flex-col gap-0.5 px-2.5 py-2">
         <button
           v-for="tb in tabs"
           :key="tb.key"
-          :class="{ active: tab === tb.key }"
+          class="group flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-sm transition-colors cursor-pointer"
+          :class="
+            tab === tb.key
+              ? 'bg-accent font-medium text-foreground'
+              : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground'
+          "
           @click="tab = tb.key"
         >
-          <span class="nav-icon">{{ tb.icon }}</span>
-          {{ t(tb.labelKey) }}
-          <span
+          <component
+            :is="tb.icon"
+            class="size-4 shrink-0 transition-colors"
+            :class="tab === tb.key ? 'text-primary' : 'text-muted-foreground group-hover:text-foreground'"
+          />
+          <span class="truncate">{{ t(tb.labelKey) }}</span>
+          <Badge
             v-if="tb.key === 'run' && runningCount > 0"
-            class="badge"
-            >{{ runningCount }}</span
+            variant="default"
+            class="ml-auto h-5 min-w-5 justify-center rounded-full px-1.5 tabular-nums"
           >
+            {{ runningCount }}
+          </Badge>
         </button>
       </nav>
 
-      <div class="sidebar-footer">
-        <button class="side-action logout" @click="doLogout">
+      <div class="border-t border-border p-2.5">
+        <Button
+          variant="ghost"
+          size="sm"
+          class="w-full justify-start text-muted-foreground hover:text-destructive"
+          @click="doLogout"
+        >
+          <LogOut />
           {{ t("side.logout") }}
-        </button>
+        </Button>
       </div>
     </aside>
 
     <!-- 右侧内容区 -->
-    <main class="content">
-    <section v-if="tab === 'courses'" class="page">
-      <div class="toolbar">
-        <button class="btn-ghost" @click="loadCourses" :disabled="loadingCourses">
-          {{ loadingCourses ? t("btn.refreshing") : t("btn.refresh") }}
-        </button>
-        <button
-          class="btn-primary start-btn"
-          @click="startPicked"
-          :disabled="pickedIds.size === 0"
-        >
-          {{ t("btn.start", pickedIds.size) }}
-        </button>
-      </div>
-
-      <p v-if="coursesError" class="error-tip">{{ coursesError }}</p>
-      <p v-else-if="courseList.length" class="drag-tip">{{ t("dragTip") }}</p>
-
-      <div ref="courseListBox" class="course-list">
-        <template v-for="(c, i) in courseList" :key="c.id">
-          <!-- 拖拽中：原位置显示占位框 -->
-          <div
-            v-if="dragId === c.id"
-            class="drag-placeholder"
-            :style="{ height: dragH + 'px' }"
-          ></div>
-          <div
-            v-else
-            class="course-item card"
-            :class="{
-              running: isCurrent(c.id),
-              'is-queued': isQueued(c.id),
-            }"
+    <main class="flex min-w-0 flex-1 flex-col">
+      <!-- ============ 我的课程 ============ -->
+      <section v-if="tab === 'courses'" class="page">
+        <header class="flex items-center gap-3">
+          <div class="min-w-0">
+            <h2 class="text-base font-semibold tracking-tight">{{ t("nav.courses") }}</h2>
+            <p class="truncate text-xs text-muted-foreground">{{ t("dragTip") }}</p>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            class="ml-auto"
+            :disabled="loadingCourses"
+            @click="loadCourses"
           >
-            <label>
-              <span class="course-no">{{ i + 1 }}</span>
-              <input
-                type="checkbox"
-                :checked="pickedIds.has(c.id)"
-                @change="togglePick(c.id)"
-              />
-              <span class="dot" :class="c.type === 'zhidao' ? 'dot-share' : c.type === 'ai' ? 'dot-ai' : 'dot-school'"></span>
-              <span class="course-name" :title="c.name">{{ c.name }}</span>
-              <span class="type-label">{{ typeLabel(c.type) }}</span>
-            </label>
-            <div class="course-right">
-              <span class="course-tag" v-if="isCurrent(c.id)">{{ t("tag.running") }}</span>
-              <span class="course-tag done-tag" v-else-if="isDone(c.id)">{{ t("tag.done") }}</span>
-              <span class="course-tag queued-tag" v-else-if="isQueued(c.id)">{{ t("tag.queued") }}</span>
-              <span
-                class="drag-handle"
-                :title="t('dragTip')"
-                @mousedown.prevent="onHandleDown(c.id, $event)"
-                >⠿</span
-              >
-            </div>
-          </div>
-        </template>
-      </div>
+            <RefreshCw :class="{ 'animate-spin': loadingCourses }" />
+            {{ loadingCourses ? t("btn.refreshing") : t("btn.refresh") }}
+          </Button>
+          <Button size="sm" :disabled="pickedIds.size === 0" @click="startPicked">
+            <Play />
+            {{ t("btn.start", pickedIds.size) }}
+          </Button>
+        </header>
 
-      <!-- 拖拽时跟随鼠标的"幽灵"卡片：拿起放大、松手缩回并吸附到落点 -->
-      <div
-        v-if="dragId && dragCourse"
-        class="drag-ghost card course-item"
-        :class="{ dropping: dragDropping }"
-        :style="ghostStyle"
-      >
-        <label>
-          <span class="course-no">{{ dragIndex + 1 }}</span>
-          <span class="dot" :class="dragCourse.type === 'zhidao' ? 'dot-share' : dragCourse.type === 'ai' ? 'dot-ai' : 'dot-school'"></span>
-          <span class="course-name">{{ dragCourse.name }}</span>
-          <span class="type-label">{{ typeLabel(dragCourse.type) }}</span>
-        </label>
-        <div class="course-right">
-          <span class="drag-handle">⠿</span>
-        </div>
-      </div>
+        <Alert v-if="coursesError" variant="destructive" class="py-2.5">
+          <CircleX class="mt-0.5 size-4 shrink-0 text-destructive" />
+          <AlertDescription
+            class="text-foreground"
+            :title="coursesErrorDetail || undefined"
+          >
+            {{ coursesError }}
+          </AlertDescription>
+        </Alert>
 
-      <!-- 全选：列表末尾的最后一个框，复选框与条目对齐 -->
-      <div v-if="courseList.length" class="course-item card pick-all-row">
-        <label>
-          <span class="course-no"></span>
-          <input type="checkbox" :checked="allPicked" @change="toggleAll" />
-          <span class="pick-all-text">{{ t("pickAll") }}</span>
-        </label>
-      </div>
-
-      <div v-if="!loadingCourses && courseList.length === 0" class="empty">
-        <p>{{ t("empty.courses.title") }}</p>
-        <p class="sub">{{ t("empty.courses.sub") }}</p>
-      </div>
-    </section>
-
-    <!-- 运行状态 -->
-    <section v-else-if="tab === 'run'" class="page">
-      <div class="run-toolbar" v-if="runRows.length > 0">
-        <button class="btn-ghost" v-if="runningCount > 0" @click="togglePause">
-          {{ queueState.paused ? t("btn.resume") : t("btn.pause") }}
-        </button>
-        <button class="btn-ghost clear-all" @click="clearAll">
-          {{ t("btn.clearAll") }}
-        </button>
-        <span v-if="queueState.paused && runningCount > 0" class="paused-tip">{{ t("run.pausedTip") }}</span>
-      </div>
-
-      <p v-if="captchaNotice" class="queue-notice">{{ t("notice.captchaCleared") }}</p>
-
-      <div v-if="runRows.length === 0" class="empty">
-        <p>{{ t("run.empty.title") }}</p>
-        <p class="sub">{{ t("run.empty.sub") }}</p>
-      </div>
-
-      <template v-for="(row, i) in runRows" :key="rowKey(row)">
-        <h3 v-if="sectionTitle(row, i)" class="section-title">
-          {{
-            sectionTitle(row, i) === "run.section.queue"
-              ? t("run.section.queue", queueState.pending.length)
-              : t(sectionTitle(row, i)!)
-          }}
-        </h3>
-
-        <!-- 排队中的课程 -->
-        <div v-if="row.rowType === 'queued'" class="queue-item card">
-          <span class="queue-no">{{ row.pos }}</span>
-          <span class="queue-name" :title="row.course.name">{{ row.course.name }}</span>
-          <button class="btn-ghost sm" @click="removeQueued(row.course.id)">
-            {{ t("btn.remove") }}
-          </button>
+        <!-- 加载骨架 -->
+        <div v-if="loadingCourses && courseList.length === 0" class="space-y-2">
+          <Skeleton v-for="i in 4" :key="i" class="h-12 w-full" />
         </div>
 
-        <!-- 正在刷 / 已结束共用卡片 -->
         <div
-          v-else
-          class="run-card card"
-          :class="row.run.done ? 'is-done' : 'is-current'"
+          v-else-if="courseList.length"
+          ref="courseListBox"
+          class="course-list overflow-hidden rounded-lg border border-border bg-card"
         >
-          <div class="run-head">
-            <b>{{ row.run.name }}</b>
-            <button
-              v-if="!row.run.done"
-              class="btn-danger"
-              @click="skipCurrent(row.run.id)"
+          <template v-for="(c, i) in courseList" :key="c.id">
+            <!-- 拖拽中：原位置显示占位框 -->
+            <div
+              v-if="dragId === c.id"
+              class="drag-placeholder"
+              :style="{ height: dragH + 'px' }"
+            ></div>
+            <div
+              v-else
+              class="course-item group flex items-center gap-3 px-3.5 transition-colors hover:bg-accent/40"
+              :class="{
+                'bg-primary/[0.04]': isCurrent(c.id),
+                'opacity-70': isDone(c.id) && !isCurrent(c.id),
+              }"
             >
-              {{ t("btn.skip") }}
-            </button>
-            <span class="course-tag done-tag" v-else-if="row.run.doneTag">{{
-              t(row.run.doneTag)
-            }}</span>
-          </div>
-
-          <div v-if="row.run.captcha" class="captcha-box">
-            <b>{{ t("captcha.title") }}</b>
-            <p>{{ t("captcha.intro") }}</p>
-            <p class="captcha-steps">
-              {{ t("captcha.s1") }}<br />
-              {{ t("captcha.s2") }}<br />
-              {{ t("captcha.s3") }}<br />
-              {{ t("captcha.s4") }}
-            </p>
-            <button class="btn-ghost" @click="restartRun(row.run)">
-              {{ t("captcha.retry") }}
-            </button>
-          </div>
-
-          <div class="run-now" v-if="!row.run.done">
-            <template v-if="row.run.video">
-              <div class="video-line">
-                <span class="video-name" :title="row.run.video.name">
-                  {{ row.run.chapter ? row.run.chapter + " / " : "" }}{{ row.run.lesson ? row.run.lesson + " / " : "" }}{{ row.run.video.name }}
-                </span>
-                <span class="video-state" v-if="queueState.paused">{{ t("state.paused") }}</span>
-                <span class="video-state" v-else-if="row.run.video.quiz">{{ t("state.quiz") }}</span>
-                <span class="video-state" v-else-if="row.run.video.paused">{{ t("state.simPause") }}</span>
+              <span class="course-no">{{ i + 1 }}</span>
+              <Checkbox
+                :model-value="pickedIds.has(c.id)"
+                @update:model-value="togglePick(c.id)"
+              />
+              <span class="dot" :class="'dot-' + c.type"></span>
+              <span class="course-name" :title="c.name">{{ c.name }}</span>
+              <Badge variant="outline" class="shrink-0 font-normal">
+                {{ typeLabel(c.type) }}
+              </Badge>
+              <div class="ml-auto flex shrink-0 items-center gap-2">
+                <Badge v-if="isCurrent(c.id)" variant="default">
+                  <LoaderCircle class="animate-spin" />
+                  {{ t("tag.running") }}
+                </Badge>
+                <Badge v-else-if="isDone(c.id)" variant="secondary">
+                  <CircleCheck />
+                  {{ t("tag.done") }}
+                </Badge>
+                <Badge v-else-if="isQueued(c.id)" variant="warning">
+                  {{ t("tag.queued") }}
+                </Badge>
+                <button
+                  class="drag-handle"
+                  :title="t('dragTip')"
+                  @mousedown.prevent="onHandleDown(c.id, $event)"
+                >
+                  <GripVertical class="size-4" />
+                </button>
               </div>
-              <div class="progress">
+            </div>
+          </template>
+
+          <!-- 全选：列表末尾一行，复选框与条目对齐 -->
+          <label
+            class="flex h-11 cursor-pointer items-center gap-3 border-t border-border bg-muted/30 px-3.5 transition-colors hover:bg-accent/40"
+          >
+            <span class="course-no"></span>
+            <Checkbox :model-value="allPicked" @update:model-value="toggleAll" />
+            <span class="text-xs text-muted-foreground">{{ t("pickAll") }}</span>
+            <span class="ml-auto text-[11px] text-muted-foreground tabular-nums">
+              {{ pickedIds.size }} / {{ courseList.length }}
+            </span>
+          </label>
+        </div>
+
+        <EmptyState
+          v-else
+          :icon="Inbox"
+          :title="t('empty.courses.title')"
+          :description="t('empty.courses.sub')"
+        />
+
+        <!-- 拖拽时跟随鼠标的"幽灵"行：拿起放大、松手缩回并吸附到落点 -->
+        <div
+          v-if="dragId && dragCourse"
+          class="drag-ghost course-item flex items-center gap-3 rounded-lg border border-border bg-card px-3.5"
+          :class="{ dropping: dragDropping }"
+          :style="ghostStyle"
+        >
+          <span class="course-no">{{ dragIndex + 1 }}</span>
+          <span class="dot" :class="'dot-' + dragCourse.type"></span>
+          <span class="course-name">{{ dragCourse.name }}</span>
+          <Badge variant="outline" class="shrink-0 font-normal">
+            {{ typeLabel(dragCourse.type) }}
+          </Badge>
+          <span class="drag-handle ml-auto">
+            <GripVertical class="size-4" />
+          </span>
+        </div>
+      </section>
+
+      <!-- ============ 刷课进度 ============ -->
+      <section v-else-if="tab === 'run'" class="page">
+        <header class="flex items-center gap-3">
+          <div class="min-w-0">
+            <h2 class="text-base font-semibold tracking-tight">{{ t("nav.run") }}</h2>
+            <p class="truncate text-xs text-muted-foreground">
+              {{
+                queueState.paused
+                  ? t("run.pausedTip")
+                  : runningCount > 0
+                    ? t("run.subtitle", runningCount)
+                    : t("run.subtitleIdle")
+              }}
+            </p>
+          </div>
+          <div class="ml-auto flex items-center gap-2">
+            <Button
+              v-if="runningCount > 0"
+              variant="outline"
+              size="sm"
+              @click="togglePause"
+            >
+              <Play v-if="queueState.paused" />
+              <Pause v-else />
+              {{ queueState.paused ? t("btn.resume") : t("btn.pause") }}
+            </Button>
+            <Button
+              v-if="runRows.length > 0"
+              variant="ghost"
+              size="sm"
+              class="text-destructive hover:bg-destructive/10 hover:text-destructive"
+              @click="clearAll"
+            >
+              <Trash />
+              {{ t("btn.clearAll") }}
+            </Button>
+          </div>
+        </header>
+
+        <Alert v-if="captchaNotice" variant="warning">
+          <TriangleExclamationPoint class="mt-0.5 size-4 shrink-0 text-warning" />
+          <AlertDescription class="text-foreground">
+            {{ t("notice.captchaCleared") }}
+          </AlertDescription>
+        </Alert>
+
+        <!-- 课程间缓冲：没有正在刷的、但还有排队的——显式告诉用户程序还活着 -->
+        <Alert v-if="betweenCourses" variant="success" class="between-hint">
+          <LoaderCircle class="mt-0.5 size-4 shrink-0 animate-spin text-primary" />
+          <AlertDescription class="text-foreground">{{ t("run.between") }}</AlertDescription>
+        </Alert>
+
+        <EmptyState
+          v-if="runRows.length === 0"
+          :icon="MonitorPlay"
+          :title="t('run.empty.title')"
+          :description="t('run.empty.sub')"
+        />
+
+        <template v-for="(row, i) in runRows" :key="rowKey(row)">
+          <h3 v-if="sectionTitle(row, i)" class="section-title">
+            {{
+              sectionTitle(row, i) === "run.section.queue"
+                ? t("run.section.queue", queueState.pending.length)
+                : t(sectionTitle(row, i)!)
+            }}
+          </h3>
+
+          <!-- 排队中的课程 -->
+          <div
+            v-if="row.rowType === 'queued'"
+            class="flex items-center gap-3 rounded-lg border border-border bg-card px-3.5 py-2.5"
+          >
+            <span
+              class="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted text-[11px] font-medium text-muted-foreground tabular-nums"
+            >
+              {{ row.pos }}
+            </span>
+            <span class="min-w-0 flex-1 truncate text-sm" :title="row.course.name">
+              {{ row.course.name }}
+            </span>
+            <Button
+              variant="ghost"
+              size="sm"
+              class="h-7 text-muted-foreground"
+              @click="removeQueued(row.course.id)"
+            >
+              {{ t("btn.remove") }}
+            </Button>
+          </div>
+
+          <!-- 正在刷 / 已结束共用卡片 -->
+          <Card
+            v-else
+            class="gap-0 overflow-hidden transition-opacity"
+            :class="row.run.done ? 'opacity-75' : 'ring-1 ring-primary/25'"
+          >
+            <div class="flex items-center gap-2 px-4 py-3">
+              <span
+                class="size-1.5 shrink-0 rounded-full"
+                :class="row.run.done ? 'bg-muted-foreground/40' : 'bg-primary animate-pulse'"
+              ></span>
+              <b class="min-w-0 flex-1 truncate text-sm font-medium">{{ row.run.name }}</b>
+              <Button
+                v-if="!row.run.done"
+                variant="ghost"
+                size="sm"
+                class="h-7"
+                @click="skipCurrent(row.run.id)"
+              >
+                <SkipForward />
+                {{ t("btn.skip") }}
+              </Button>
+              <Badge v-else-if="row.run.doneTag" :variant="doneBadgeVariant(row.run.doneTag)">
+                {{ t(row.run.doneTag) }}
+              </Badge>
+            </div>
+
+            <!-- 账号被限制：恢复引导 -->
+            <div v-if="row.run.captcha" class="px-4 pb-3">
+              <Alert variant="warning">
+                <TriangleExclamationPoint class="mt-0.5 size-4 shrink-0 text-warning" />
+                <div class="min-w-0 flex-1 space-y-1.5">
+                  <AlertTitle class="text-warning">{{ t("captcha.title") }}</AlertTitle>
+                  <AlertDescription class="text-foreground/90">
+                    {{ t("captcha.intro") }}
+                  </AlertDescription>
+                  <ol class="space-y-1 text-xs leading-relaxed text-muted-foreground">
+                    <li>{{ t("captcha.s1") }}</li>
+                    <li>{{ t("captcha.s2") }}</li>
+                    <li>{{ t("captcha.s3") }}</li>
+                    <li>{{ t("captcha.s4") }}</li>
+                  </ol>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    class="mt-1"
+                    @click="restartRun(row.run)"
+                  >
+                    {{ t("captcha.retry") }}
+                  </Button>
+                </div>
+              </Alert>
+            </div>
+
+            <div v-if="!row.run.done" class="px-4 pb-3">
+              <template v-if="row.run.video">
+                <div class="mb-1.5 flex items-center gap-2">
+                  <span class="min-w-0 flex-1 truncate text-xs" :title="row.run.video.name">
+                    <span v-if="row.run.chapter" class="text-muted-foreground">
+                      {{ row.run.chapter }}
+                      <ChevronRight class="inline size-3 -translate-y-px" />
+                    </span>
+                    <span v-if="row.run.lesson" class="text-muted-foreground">
+                      {{ row.run.lesson }}
+                      <ChevronRight class="inline size-3 -translate-y-px" />
+                    </span>
+                    <span class="font-medium">{{ row.run.video.name }}</span>
+                  </span>
+                  <Badge v-if="queueState.paused" variant="warning">{{ t("state.paused") }}</Badge>
+                  <Badge v-else-if="row.run.video.quiz" variant="warning">{{ t("state.quiz") }}</Badge>
+                  <Badge v-else-if="row.run.video.paused" variant="outline">
+                    {{ t("state.simPause") }}
+                  </Badge>
+                </div>
+                <Progress :model-value="progressPct(row.run.video)" />
                 <div
-                  class="progress-fill"
-                  :style="{ width: progressPct(row.run.video) + '%' }"
-                ></div>
-              </div>
-              <div class="progress-text">
-                {{ fmtTime(row.run.video.played) }} / {{ fmtTime(row.run.video.total) }} ({{ progressPct(row.run.video).toFixed(1) }}%)
-              </div>
-            </template>
-            <p v-else class="run-log-main">{{ row.run.chapter || t("run.preparing") }}</p>
-          </div>
-
-          <div class="run-logs">
-            <p
-              v-for="(l, li) in row.run.logs.slice(-80)"
-              :key="li"
-              :class="'log-' + l.level"
-            >
-              {{ l.msg }}
-            </p>
-          </div>
-        </div>
-      </template>
-    </section>
-
-    <!-- 设置 -->
-    <section v-else class="page settings">
-      <div class="settings-grid">
-        <div class="setting-item card">
-          <label>
-            {{ t("set.speed") }}
-            <select v-model.number="cfg.speed">
-              <option :value="0">{{ t("set.speedAuto") }}</option>
-              <option :value="1">1.0x</option>
-              <option :value="1.25">1.25x</option>
-              <option :value="1.5">1.5x</option>
-              <option :value="1.8">1.8x</option>
-              <option :value="2">2.0x</option>
-              <option :value="2.5">{{ t("set.speed25") }}</option>
-              <option :value="3">{{ t("set.speed30") }}</option>
-            </select>
-          </label>
-          <p class="setting-tip">{{ t("set.speedTip") }}</p>
-        </div>
-
-        <div class="setting-item card">
-          <label>
-            {{ t("set.threshold", Math.round(cfg.end_threshold * 100)) }}
-            <input
-              type="range"
-              min="0.85"
-              max="1"
-              step="0.01"
-              v-model.number="cfg.end_threshold"
-            />
-          </label>
-          <p class="setting-tip">{{ t("set.thresholdTip") }}</p>
-        </div>
-
-        <div class="setting-item card">
-          <label>
-            {{ t("set.limit") }}
-            <input type="text" v-model.number="cfg.limit_minutes" />
-          </label>
-          <p class="setting-tip">{{ t("set.limitTip") }}</p>
-        </div>
-
-        <div class="setting-item card">
-          <label>
-            {{ t("set.lang") }}
-            <select :value="lang" @change="onLangChange">
-              <option v-for="l in langs" :key="l.value" :value="l.value">
-                {{ l.label }}
-              </option>
-            </select>
-          </label>
-          <p class="setting-tip">{{ t("set.langTip") }}</p>
-        </div>
-
-        <div class="setting-item card">
-          <div class="toggle-row">
-            <div>
-              <b>{{ t("set.tray") }}</b>
-              <p class="setting-tip">{{ t("set.trayTip") }}</p>
+                  class="mt-1.5 flex items-center justify-between text-[11px] text-muted-foreground tabular-nums"
+                >
+                  <span>{{ fmtTime(row.run.video.played) }}</span>
+                  <span class="font-medium text-foreground">
+                    {{ progressPct(row.run.video).toFixed(1) }}%
+                  </span>
+                  <span>{{ fmtTime(row.run.video.total) }}</span>
+                </div>
+              </template>
+              <p v-else class="flex items-center gap-2 text-xs text-muted-foreground">
+                <LoaderCircle class="size-3.5 animate-spin" />
+                {{ row.run.chapter || t("run.preparing") }}
+              </p>
             </div>
-            <button
-              class="toggle"
-              :class="{ on: cfg.minimize_to_tray }"
-              @click="cfg.minimize_to_tray = !cfg.minimize_to_tray"
-              role="switch"
-              :aria-checked="cfg.minimize_to_tray"
-            >
-              <span class="knob"></span>
-            </button>
-          </div>
-        </div>
 
-        <div class="setting-item card">
-          <div class="toggle-row">
-            <div>
-              <b>{{ t("set.dark") }}</b>
-              <p class="setting-tip">{{ t("set.darkTip") }}</p>
-            </div>
-            <button
-              class="toggle"
-              :class="{ on: darkMode }"
-              @click="darkMode = !darkMode; applyDark()"
-              role="switch"
-              :aria-checked="darkMode"
+            <div
+              v-if="row.run.logs.length"
+              class="run-logs selectable max-h-40 overflow-y-auto border-t border-border bg-muted/30 px-4 py-2 font-mono text-[11px] leading-relaxed"
             >
-              <span class="knob"></span>
-            </button>
-          </div>
+              <p
+                v-for="(l, li) in row.run.logs.slice(-80)"
+                :key="li"
+                :class="'log-' + l.level"
+              >
+                {{ l.msg }}
+              </p>
+            </div>
+          </Card>
+        </template>
+      </section>
+
+      <!-- ============ 设置 ============ -->
+      <section v-else class="page">
+        <header>
+          <h2 class="text-base font-semibold tracking-tight">{{ t("set.title") }}</h2>
+          <p class="text-xs text-muted-foreground">{{ t("set.subtitle") }}</p>
+        </header>
+
+        <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <!-- 倍速 -->
+          <Card class="gap-0">
+            <CardHeader class="gap-1 pb-3">
+              <CardTitle class="flex items-center gap-2">
+                <Gauge class="size-4 text-muted-foreground" />
+                {{ t("set.speed") }}
+              </CardTitle>
+              <CardDescription>{{ t("set.speedTip") }}</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Select
+                :model-value="cfg.speed"
+                :options="speedOptions"
+                @update:model-value="cfg.speed = Number($event)"
+              />
+            </CardContent>
+          </Card>
+
+          <!-- 完成阈值 -->
+          <Card class="gap-0">
+            <CardHeader class="gap-1 pb-3">
+              <CardTitle class="flex items-center gap-2">
+                <CircleCheck class="size-4 text-muted-foreground" />
+                {{ t("set.thresholdLabel") }}
+              </CardTitle>
+              <CardDescription>{{ t("set.thresholdTip") }}</CardDescription>
+            </CardHeader>
+            <CardContent class="space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="text-xs text-muted-foreground">85%</span>
+                <span class="text-sm font-semibold tabular-nums">
+                  {{ Math.round(cfg.end_threshold * 100) }}%
+                </span>
+                <span class="text-xs text-muted-foreground">100%</span>
+              </div>
+              <Slider
+                :model-value="[cfg.end_threshold]"
+                :min="0.85"
+                :max="1"
+                :step="0.01"
+                @update:model-value="cfg.end_threshold = $event?.[0] ?? 1"
+              />
+            </CardContent>
+          </Card>
+
+          <!-- 单课时限 -->
+          <Card class="gap-0">
+            <CardHeader class="gap-1 pb-3">
+              <CardTitle class="flex items-center gap-2">
+                <Clock class="size-4 text-muted-foreground" />
+                {{ t("set.limit") }}
+              </CardTitle>
+              <CardDescription>{{ t("set.limitTip") }}</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Input
+                v-model.number="cfg.limit_minutes"
+                type="number"
+                min="0"
+                step="1"
+                class="tabular-nums"
+              />
+            </CardContent>
+          </Card>
+
+          <!-- 语言 -->
+          <Card class="gap-0">
+            <CardHeader class="gap-1 pb-3">
+              <CardTitle class="flex items-center gap-2">
+                <Languages class="size-4 text-muted-foreground" />
+                {{ t("set.lang") }}
+              </CardTitle>
+              <CardDescription>{{ t("set.langTip") }}</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Select
+                :model-value="lang"
+                :options="langOptions"
+                @update:model-value="setLang($event as Lang)"
+              />
+            </CardContent>
+          </Card>
+
+          <!-- 最小化到托盘 -->
+          <Card class="gap-0">
+            <CardHeader class="gap-1">
+              <CardTitle class="flex items-center gap-2">
+                <PanelLeft class="size-4 text-muted-foreground" />
+                {{ t("set.tray") }}
+              </CardTitle>
+              <CardDescription>{{ t("set.trayTip") }}</CardDescription>
+            </CardHeader>
+            <CardContent class="flex items-center justify-between pt-1">
+              <span class="text-xs text-muted-foreground">
+                {{ cfg.minimize_to_tray ? t("set.on") : t("set.off") }}
+              </span>
+              <Switch
+                :model-value="cfg.minimize_to_tray"
+                @update:model-value="cfg.minimize_to_tray = $event"
+              />
+            </CardContent>
+          </Card>
+
+          <!-- 黑暗模式 -->
+          <Card class="gap-0">
+            <CardHeader class="gap-1">
+              <CardTitle class="flex items-center gap-2">
+                <Moon v-if="!darkMode" class="size-4 text-muted-foreground" />
+                <Sun v-else class="size-4 text-muted-foreground" />
+                {{ t("set.dark") }}
+              </CardTitle>
+              <CardDescription>{{ t("set.darkTip") }}</CardDescription>
+            </CardHeader>
+            <CardContent class="flex items-center justify-between pt-1">
+              <span class="text-xs text-muted-foreground">
+                {{ darkMode ? t("set.on") : t("set.off") }}
+              </span>
+              <Switch
+                :model-value="darkMode"
+                @update:model-value="
+                  darkMode = $event;
+                  applyDark()
+                "
+              />
+            </CardContent>
+          </Card>
         </div>
-      </div>
-    </section>
+      </section>
     </main>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, reactive, watch } from "vue";
+import {
+  BookOpen,
+  ChevronRight,
+  CircleCheck,
+  CircleX,
+  Clock,
+  Gauge,
+  GripVertical,
+  Inbox,
+  Languages,
+  LoaderCircle,
+  LogOut,
+  MonitorPlay,
+  Moon,
+  PanelLeft,
+  Pause,
+  Play,
+  RefreshCw,
+  Settings,
+  SkipForward,
+  Sun,
+  Trash,
+  TriangleExclamationPoint,
+  Zap,
+} from "@lucide/vue";
 import {
   api,
   onCourseEvent,
@@ -340,16 +559,48 @@ import {
 } from "../api";
 import { uiAlert, uiConfirm } from "../dialog";
 import { t, lang, setLang, langs, type Lang } from "../i18n";
-
-const emit = defineEmits<{ logout: [] }>();
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  Checkbox,
+  EmptyState,
+  Input,
+  Progress,
+  Select,
+  Skeleton,
+  Slider,
+  Switch,
+} from "./ui";
 
 const tabs = [
-  { key: "courses", labelKey: "nav.courses", icon: "📚" },
-  { key: "run", labelKey: "nav.run", icon: "⚡" },
-  { key: "settings", labelKey: "nav.settings", icon: "⚙️" },
+  { key: "courses", labelKey: "nav.courses", icon: BookOpen },
+  { key: "run", labelKey: "nav.run", icon: Zap },
+  { key: "settings", labelKey: "nav.settings", icon: Settings },
 ] as const;
 
 const tab = ref<"courses" | "run" | "settings">("courses");
+
+/** Select 的选项：倍速 / 语言（值与原来 <select> 的 option 一一对应） */
+const speedOptions = [
+  { value: 0, label: t("set.speedAuto") },
+  { value: 1, label: "1.0x" },
+  { value: 1.25, label: "1.25x" },
+  { value: 1.8, label: "1.8x" },
+  { value: 2, label: "2.0x" },
+  { value: 2.5, label: t("set.speed25") },
+  { value: 3, label: t("set.speed30") },
+];
+const langOptions = langs.map((l) => ({ value: l.value, label: l.label }));
+
+const emit = defineEmits<{ logout: []; expired: [] }>();
 
 // ---------- 课程列表（合并为一个可拖拽排序的列表） ----------
 interface CourseRow {
@@ -363,6 +614,8 @@ interface CourseRow {
 const courseList = ref<CourseRow[]>([]);
 const loadingCourses = ref(false);
 const coursesError = ref("");
+/** 错误的技术细节（悬停可见），界面只展示人话 */
+const coursesErrorDetail = ref("");
 const pickedIds = ref(new Set<string>());
 
 const ORDER_KEY = "fzhs-course-order";
@@ -401,6 +654,7 @@ function persistOrder() {
 async function loadCourses() {
   loadingCourses.value = true;
   coursesError.value = "";
+  coursesErrorDetail.value = "";
   try {
     const r = await api.getCourses();
     const rows: CourseRow[] = [
@@ -416,7 +670,19 @@ async function loadCourses() {
     if (r.aiError) errs.push(t("err.aiLoad") + r.aiError);
     coursesError.value = errs.length > 0 ? errs.join("；") : "";
   } catch (e) {
-    coursesError.value = t("err.loadCourses", parseErr(e).message);
+    const err = parseErr(e);
+    // 后端已确认会话失效（服务器 401，登录态也已清掉）：回登录页说明原因，
+    // 别让用户盯着"网络请求失败"猜是网络还是账号问题。
+    if (err.kind === "not_logged_in") {
+      emit("expired");
+      return;
+    }
+    if (err.kind === "network") {
+      coursesError.value = t("err.network");
+      coursesErrorDetail.value = err.message;
+    } else {
+      coursesError.value = t("err.loadCourses", err.message);
+    }
   } finally {
     loadingCourses.value = false;
   }
@@ -599,7 +865,13 @@ async function startPicked() {
       await uiAlert(t("err.startDup", failed.length));
     }
   } catch (e) {
-    await uiAlert(t("err.start", parseErr(e).message));
+    const err = parseErr(e);
+    // 登录在这一刻已失效（服务器 401）：回登录页说明原因，而不是弹"启动失败"
+    if (err.kind === "not_logged_in") {
+      emit("expired");
+      return;
+    }
+    await uiAlert(t("err.start", err.message));
   }
 }
 
@@ -714,6 +986,16 @@ type RunRow =
   | { rowType: "queued"; course: { id: string; name: string }; pos: number }
   | { rowType: "done"; run: RunState };
 
+/** 课程之间的缓冲窗口：没有正在刷的、但还有排队的课程。
+ *  这段时间（课程间冷却 + 下一门的加载）界面上原本什么都没有，看着像卡死，
+ *  所以显式给一条"正在准备下一门"的提示。 */
+const betweenCourses = computed(
+  () =>
+    !queueState.paused &&
+    queueState.current === null &&
+    queueState.pending.length > 0
+);
+
 /** 排序：正在刷的置顶 -> 排队中 -> 已刷完的放最后 */
 const runRows = computed<RunRow[]>(() => {
   const rows: RunRow[] = [];
@@ -779,6 +1061,16 @@ function pushLog(r: RunState, level: string, msg: string) {
 function progressPct(v: RunVideo): number {
   if (!v.total) return 0;
   return Math.min(100, (v.played / v.total) * 100);
+}
+
+/** 终态标签对应的 Badge 变体（成功=主色，异常=红，其余=中性） */
+function doneBadgeVariant(
+  tag: string
+): "default" | "secondary" | "destructive" | "warning" {
+  if (tag === "tag.captcha" || tag === "tag.error") return "destructive";
+  if (tag === "tag.limit") return "warning";
+  if (tag === "tag.done") return "default";
+  return "secondary";
 }
 
 function fmtTime(s: number): string {
@@ -995,7 +1287,12 @@ async function restartRun(r: RunState) {
       await uiAlert(t("err.startDup", 1));
     }
   } catch (e) {
-    await uiAlert(t("err.start", parseErr(e).message));
+    const err = parseErr(e);
+    if (err.kind === "not_logged_in") {
+      emit("expired");
+      return;
+    }
+    await uiAlert(t("err.start", err.message));
   }
 }
 
@@ -1019,10 +1316,6 @@ const darkMode = ref(localStorage.getItem("fzhs-dark") === "1");
 function applyDark() {
   document.documentElement.classList.toggle("dark", darkMode.value);
   localStorage.setItem("fzhs-dark", darkMode.value ? "1" : "0");
-}
-
-function onLangChange(e: Event) {
-  setLang((e.target as HTMLSelectElement).value as Lang);
 }
 
 async function loadCfg() {
@@ -1069,243 +1362,87 @@ watch(
 </script>
 
 <style scoped>
-.home {
-  height: 100%;
-  display: flex;
-}
-
-/* ---------- 左侧边栏 ---------- */
-.sidebar {
-  width: 200px;
-  flex-shrink: 0;
-  background: var(--card);
+/* 页面容器：内容区滚动 + 统一的 20/24 留白与 16 间距 */
+.page {
+  flex: 1;
+  overflow-y: auto;
+  padding: 20px 24px;
   display: flex;
   flex-direction: column;
-  padding: 16px 12px;
-  box-shadow: 1px 0 3px var(--card-shadow);
-  overflow: hidden;
+  gap: 16px;
 }
 
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 4px 8px 16px;
-  min-width: 0;
-}
-
-.brand b {
-  font-size: 13px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
+/* 品牌角标：与应用图标同款（青绿渐变 + 白「知」+ 红底白边禁制斜杠） */
 .mark {
   position: relative;
   overflow: hidden;
-  width: 36px;
-  height: 36px;
-  background: linear-gradient(135deg, var(--green), #0aa);
-  border-radius: 10px;
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  background: linear-gradient(135deg, var(--primary), oklch(0.7 0.14 190));
+  border-radius: 8px;
   color: #fff;
-  font-size: 18px;
+  font-size: 15px;
   font-weight: 700;
   display: flex;
   align-items: center;
   justify-content: center;
-  flex-shrink: 0;
 }
 
-/* 与应用图标同款禁制斜杠（左上→右下） */
 .mark::after {
   content: "";
   position: absolute;
   left: -25%;
   top: 50%;
   width: 150%;
-  height: 5px;
-  border-radius: 3px;
+  height: 4px;
+  border-radius: 2px;
   background: #e0483c;
-  box-shadow: 0 0 0 1.5px #fff;
+  box-shadow: 0 0 0 1px #fff;
   transform: translateY(-50%) rotate(45deg);
   pointer-events: none;
 }
 
-.side-nav {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  flex: 1;
-}
-
-.side-nav button {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 11px 14px;
-  background: transparent;
-  color: var(--text-sub);
-  font-size: 16px;
-  border-radius: 10px;
-  text-align: left;
-}
-
-.side-nav button:hover {
-  background: var(--tab-bg);
-  color: var(--text);
-}
-
-.side-nav button.active {
-  background: var(--green-light);
-  color: var(--green-dark);
-  font-weight: 600;
-}
-
-/* 图标统一盒子：三行图标同宽对齐，字号一致 */
-.nav-icon {
-  width: 22px;
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 16px;
-  line-height: 1;
-}
-
-.badge {
-  background: var(--green);
-  color: #fff;
-  border-radius: 10px;
-  padding: 1px 8px;
+/* 分组小标题：12px 灰字，靠字号而非颜色区分层级 */
+.section-title {
+  margin: 4px 0 -6px;
   font-size: 12px;
-  margin-left: auto;
+  font-weight: 600;
+  color: var(--muted-foreground);
 }
 
-.sidebar-footer {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding-top: 10px;
-  border-top: 1px solid var(--progress-track);
-}
-
-.side-action {
-  background: transparent;
-  color: var(--text-sub);
-  font-size: 13.5px;
-  padding: 9px 14px;
-  border-radius: 8px;
-  text-align: left;
-}
-
-.side-action:hover {
-  background: var(--tab-bg);
-  color: var(--text);
-}
-
-.side-action.logout {
-  color: var(--danger);
-}
-
-/* ---------- 内容区 ---------- */
-.content {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.page {
-  flex: 1;
-  overflow-y: auto;
-  padding: 18px 22px;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.toolbar {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
-
-.start-btn {
-  margin-left: auto;
-}
-
-/* 全选行：列表末尾的最后一个框；空序号占位使复选框与条目对齐 */
-.pick-all-row label {
-  color: var(--text-sub);
-}
-
-.drag-tip {
-  color: var(--text-sub);
-  font-size: 12.5px;
-  margin: -6px 0 0;
-}
-
+/* ---------- 课程列表行（高度固定 48px：拖拽几何靠它算槽位） ---------- */
 .course-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 13px 18px;
-  margin-bottom: 8px;
+  height: 48px;
+  border-bottom: 1px solid var(--border);
 }
 
-.course-item label {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  cursor: pointer;
-  font-size: 15px;
-  min-width: 0;
-  flex: 1;
+.course-list > .course-item:last-of-type {
+  border-bottom: none;
 }
 
-.course-item.running {
-  opacity: 0.75;
-}
-
-.course-item.is-queued {
-  opacity: 0.85;
-}
-
-.course-item.dragging {
-  opacity: 0.5;
-}
-
-/* 序号（跟随拖拽排序实时变化） */
 .course-no {
-  width: 24px;
+  width: 20px;
   flex-shrink: 0;
   text-align: right;
-  color: var(--text-sub);
-  font-size: 12.5px;
+  font-size: 11px;
+  color: var(--muted-foreground);
   font-variant-numeric: tabular-nums;
 }
 
-.course-name {
-  max-width: 520px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* 课程性质：彩色 dot + 小字 */
+/* 课程性质：彩色 dot + 小标签 */
 .dot {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   flex-shrink: 0;
 }
 
-.dot-share {
-  background: var(--green);
+.dot-zhidao {
+  background: var(--primary);
 }
 
-.dot-school {
+.dot-hike {
   background: #4a90d9;
 }
 
@@ -1313,394 +1450,90 @@ watch(
   background: #9b59d0;
 }
 
-.type-label {
-  font-size: 11.5px;
-  color: var(--text-sub);
-  background: var(--tab-bg);
-  padding: 1px 8px;
-  border-radius: 8px;
-  flex-shrink: 0;
+.course-name {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
 }
 
-/* 拖拽手柄：只有拖住它才能调整顺序 */
-.course-right {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-}
-
-/* 拖拽占位框：原位置留出的空槽 */
+/* 拖拽占位：原位置留下的空槽（高度由内联 style 给） */
 .drag-placeholder {
-  border: 1.5px dashed var(--scroll-thumb);
-  background: var(--tab-bg);
-  border-radius: 10px;
-  margin-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in oklch, var(--primary) 8%, transparent);
 }
 
-/* 拖拽幽灵卡片：跟随鼠标，拿起放大、松手缩回（top 无过渡保证跟手） */
+/* 拖拽幽灵行：跟随鼠标；top 不加过渡保证跟手 */
 .drag-ghost {
   position: fixed;
   z-index: 100;
-  margin: 0;
   pointer-events: none;
   user-select: none;
-  box-shadow: 0 10px 28px var(--card-shadow);
-  transform: scale(1.03);
+  border-bottom-color: transparent;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+  transform: scale(1.02);
   transition: transform 0.15s ease, box-shadow 0.15s ease;
 }
 
 .drag-ghost.dropping {
   transform: scale(1);
-  box-shadow: 0 2px 8px var(--card-shadow);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.12);
   transition: transform 0.15s ease, top 0.16s ease, box-shadow 0.15s ease;
 }
 
+/* 只有手柄能发起拖拽 */
 .drag-handle {
-  cursor: grab;
-  color: var(--text-sub);
-  font-size: 15px;
-  line-height: 1;
-  padding: 3px 7px;
+  display: inline-flex;
+  padding: 4px;
   border-radius: 6px;
+  color: var(--muted-foreground);
+  opacity: 0.45;
+  cursor: grab;
   user-select: none;
-  flex-shrink: 0;
+  transition: opacity 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.course-item:hover .drag-handle,
+.drag-ghost .drag-handle {
+  opacity: 1;
 }
 
 .drag-handle:hover {
-  background: var(--tab-bg);
-  color: var(--text);
+  background: var(--accent);
+  color: var(--foreground);
 }
 
 .drag-handle:active {
   cursor: grabbing;
 }
 
-.course-tag {
-  color: var(--green-dark);
-  background: var(--green-light);
-  font-size: 12px;
-  padding: 3px 10px;
-  border-radius: 10px;
-  flex-shrink: 0;
-}
-
-.queued-tag {
-  color: #c07f00;
-  background: rgba(240, 173, 40, 0.16);
-}
-
-html.dark .queued-tag {
-  color: #ffc861;
-}
-
-.done-tag {
-  color: var(--text-sub);
-  background: var(--progress-track);
-}
-
-.error-tip {
-  color: var(--danger);
-  font-size: 13px;
-}
-
-.empty {
-  text-align: center;
-  color: var(--text-sub);
-  padding: 60px 0;
-  font-size: 16px;
-}
-
-.empty .sub {
-  font-size: 13px;
-  margin-top: 8px;
-}
-
-/* ---------- 运行页 ---------- */
-.run-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.clear-all {
-  color: var(--danger);
-}
-
-.paused-tip {
-  color: #c07f00;
-  font-size: 13px;
-}
-
-html.dark .paused-tip {
-  color: #ffc861;
-}
-
-.queue-notice {
-  padding: 10px 14px;
-  border-radius: 10px;
-  background: rgba(240, 173, 40, 0.12);
-  border: 1px solid rgba(240, 173, 40, 0.5);
-  color: #c07f00;
-  font-size: 13px;
-  line-height: 1.6;
-}
-
-html.dark .queue-notice {
-  color: #ffc861;
-}
-
-.section-title {
-  font-size: 15px;
-  margin: 4px 0 -2px;
-  color: var(--text);
-}
-
-.queue-item {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 11px 18px;
-}
-
-.queue-no {
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  background: var(--tab-bg);
-  color: var(--text-sub);
-  font-size: 12.5px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.queue-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 14.5px;
-}
-
-.btn-ghost.sm {
-  padding: 5px 12px;
-  font-size: 13px;
-}
-
-.run-card {
-  padding: 16px 20px;
-}
-
-.run-card.is-current {
-  border-left: 3px solid var(--green);
-}
-
-.run-card.is-done {
-  opacity: 0.78;
-}
-
-.run-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 10px;
-  gap: 10px;
-}
-
-.run-head b {
-  font-size: 15px;
-}
-
-.captcha-box {
-  margin: 4px 0 12px;
-  padding: 14px 16px;
-  border-radius: 10px;
-  background: rgba(240, 173, 40, 0.12);
-  border: 1px solid rgba(240, 173, 40, 0.5);
-  font-size: 13px;
-  line-height: 1.7;
-}
-
-.captcha-box > b {
-  display: block;
-  margin-bottom: 4px;
-  color: #c07f00;
-}
-
-html.dark .captcha-box > b {
-  color: #ffc861;
-}
-
-.captcha-box p {
-  color: var(--text-sub);
-}
-
-.captcha-box .btn-ghost {
-  margin-top: 8px;
-}
-
-.run-log-main {
-  color: var(--text-sub);
-  font-size: 13px;
-}
-
-.video-line {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 8px;
-  gap: 10px;
-}
-
-.video-name {
-  font-size: 14px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 640px;
-}
-
-.video-state {
-  color: var(--warn);
-  font-size: 13px;
-  flex-shrink: 0;
-}
-
-.progress {
-  height: 8px;
-  background: var(--progress-track);
-  border-radius: 4px;
-  overflow: hidden;
-}
-
-.progress-fill {
-  height: 100%;
-  background: linear-gradient(90deg, var(--green), #0aa);
-  transition: width 0.6s linear;
-}
-
-.progress-text {
-  color: var(--text-sub);
-  font-size: 12px;
-  margin-top: 6px;
-}
-
-.run-logs {
-  margin-top: 10px;
-  max-height: 150px;
-  overflow-y: auto;
-  background: var(--log-bg);
-  border-radius: 8px;
-  padding: 8px 12px;
-  font-size: 12px;
-  line-height: 1.8;
+/* ---------- 日志 ---------- */
+.log-info {
+  color: var(--muted-foreground);
 }
 
 .log-ok {
-  color: var(--green-dark);
+  color: var(--primary);
 }
 
 .log-warn {
-  color: var(--warn);
+  color: var(--warning);
 }
 
 .log-error {
-  color: var(--danger);
+  color: var(--destructive);
 }
 
-/* ---------- 设置：最多一行两块，窄窗口单列 ---------- */
-.settings-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-auto-rows: 1fr;
-  gap: 14px;
+/* 课程间缓冲提示：呼吸动画表明程序还活着（不是在卡） */
+.between-hint {
+  animation: between-pulse 1.4s ease-in-out infinite;
 }
 
-@media (max-width: 720px) {
-  .settings-grid {
-    grid-template-columns: 1fr;
+@keyframes between-pulse {
+  50% {
+    opacity: 0.6;
   }
-}
-
-.setting-item {
-  padding: 18px 22px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.setting-item label {
-  display: block;
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.setting-item select,
-.setting-item input[type="text"] {
-  margin-top: 10px;
-}
-
-.setting-item input[type="range"] {
-  width: 100%;
-  margin-top: 12px;
-  accent-color: var(--green);
-}
-
-/* toggle 行（左文右开关） */
-.toggle-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-}
-
-.toggle-row b {
-  font-size: 15px;
-}
-
-.toggle-row .setting-tip {
-  margin-top: 4px;
-}
-
-/* iOS 风格 toggle 开关 */
-.toggle {
-  width: 46px;
-  height: 26px;
-  border-radius: 13px;
-  background: var(--scroll-thumb);
-  position: relative;
-  flex-shrink: 0;
-  transition: background 0.2s ease;
-  padding: 0;
-}
-
-.toggle .knob {
-  position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 1px 3px var(--card-shadow);
-  transition: left 0.2s ease;
-}
-
-.toggle.on {
-  background: var(--green);
-}
-
-.toggle.on .knob {
-  left: 23px;
-}
-
-.setting-tip {
-  color: var(--text-sub);
-  font-size: 12.5px;
-  margin-top: 8px;
-  line-height: 1.6;
 }
 </style>

@@ -55,6 +55,8 @@ export interface QueueState {
   notice: string | null;
 }
 
+export type RestoreStatus = "ok" | "expired" | "unreachable" | "none";
+
 export const api = {
   getLoginState: () =>
     invoke<{ logged_in: boolean; uuid: string | null }>("get_login_state"),
@@ -68,7 +70,7 @@ export const api = {
       { qrToken }
     ),
   logout: () => invoke<void>("logout"),
-  restoreLogin: () => invoke<boolean>("restore_login"),
+  restoreLogin: () => invoke<{ status: RestoreStatus }>("restore_login"),
   openBrowserLogin: () => invoke<void>("open_browser_login"),
   getCourses: () =>
     invoke<{
@@ -106,6 +108,11 @@ export function onQueueState(
   handler: (state: QueueState) => void
 ): Promise<() => void> {
   return listen<QueueState>("queue-state", (e) => handler(e.payload));
+}
+
+/** 监听"登录已失效"事件（后端确认服务器 401 / cookies 死亡时广播）。 */
+export function onSessionExpired(handler: () => void): Promise<() => void> {
+  return listen("session-expired", () => handler());
 }
 
 /** 把错误 JSON 字符串还原为对象。 */
